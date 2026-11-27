@@ -401,6 +401,9 @@ All tools are thin adapters over the existing services. Tool names use `snake_ca
 | `tvdb_list_cached_series` | none | `[{ seriesId, name }]` | `ITvdbService.GetCachedSeriesAsync` |
 | `tvdb_get_episodes` | `seriesId`, `orderType=Default` | `{ seriesName, episodes:[{ season, episode, name }] }` | `GetSeriesNameAsync` + `GetEpisodesAsync` |
 | `omdb_search_movie` | `title` | `{ title, year, genres, imdbId }` or not-found; error if OMDb not configured | `IOmdbService` |
+| `tvdb_search_series` | `name` | `[{ seriesId, name, year, overview }]` | `ITvdbService.SearchSeriesAsync` |
+| `omdb_search_movies` | `title` | `[{ imdbId, title, year }]`; error if OMDb not configured | `IOmdbService.SearchMoviesListAsync` |
+| `omdb_get_movie` | `imdbId` | `{ title, year, plot, genres, imdbId }` | `IOmdbService.GetMovieAsync` |
 | `list_presets` | none | `[{ label, presetName }]` | `IPresetService.GetPresetsAsync` |
 | `list_resolutions` | none | `["480p","720p","1080p","4k",…]` | `ResolutionDetector` |
 | `queue_encode_job` | `McpQueueEncodeRequest` (below) | `{ queueItemId, trackCount, skippedTracks }` | Validation + `IEncodeJobSubmissionService` |
