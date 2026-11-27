@@ -1,0 +1,20 @@
+# Build context exclusions for podman / docker (podman reads .dockerignore when there is no .containerignore).
+.git
+.github
+.vs
+.vscode
+.claude
+.agents
+**/bin
+**/obj
+**/.directory
+docs
+tests
+scripts
+*.zip
+*.tar.gz
+**/handbrake-scans
+**/disc-menus
+src/Sannel.Encoding.Manager.Web/data
+**/config/appsettings.json
+**/appsettings.Development.json

@@ -14,8 +14,8 @@ Verdicts: `interlaced`, `telecined`, `mixed`, `progressive`, `pending` (probe st
 Interlaced, telecined and mixed suggest `Presets:InterlacedPresetLabel`; progressive suggests
 `Presets:ProgressivePresetLabel`.
 
-Probes run in the background after a disc scan (or when a folder is listed), at most `MaxConcurrentProbes` at a time,
-and are cached in the database (`InterlaceProbeCache`) until the file — or the Blu-ray playlist file — changes. Expect
+Probes run in the background after a disc scan (or when a folder is listed) through the disc work queue — one
+disc at a time, one item at a time, together with scans and menu inspections — and are cached in the database (`InterlaceProbeCache`) until the file — or the Blu-ray playlist file — changes. Expect
 roughly 5–20 seconds per Blu-ray title and 2–8 seconds per SD file the first time; cached results are instant.
 
 ## Configuration
@@ -27,7 +27,6 @@ roughly 5–20 seconds per Blu-ray title and 2–8 seconds per SD file the first
   "SamplePoints": [ 0.10, 0.45, 0.80 ],
   "FramesPerSample": 500,
   "ProbeTimeoutSeconds": 120,
-  "MaxConcurrentProbes": 1,
   "InterlacedThresholdPercent": 10,
   "TelecineThresholdPercent": 10
 },

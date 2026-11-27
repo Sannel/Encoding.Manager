@@ -7,6 +7,8 @@ using Sannel.Encoding.Manager.Web.Features.Data;
 using Sannel.Encoding.Manager.Web.Features.DiscMenu.Dto;
 using Sannel.Encoding.Manager.Web.Features.DiscMenu.Entities;
 using Sannel.Encoding.Manager.Web.Features.DiscMenu.Options;
+using Sannel.Encoding.Manager.Web.Features.DiscWork.Dto;
+using Sannel.Encoding.Manager.Web.Features.DiscWork.Services;
 using Sannel.Encoding.Manager.Web.Features.Filesystem.Services;
 using Sannel.Encoding.Manager.Web.Features.Scan.Dto;
 using Sannel.Encoding.Manager.Web.Features.Scan.Services;
@@ -14,19 +16,17 @@ using Sannel.Encoding.Manager.Web.Features.Scan.Services;
 namespace Sannel.Encoding.Manager.Web.Features.DiscMenu.Services;
 
 /// <inheritdoc />
-public sealed class DiscMenuService : IDiscMenuService, IDisposable
+public sealed class DiscMenuService : IDiscMenuService
 {
-	private static readonly TimeSpan _scanWait = TimeSpan.FromMinutes(10);
-
 	private readonly IDbContextFactory<AppDbContext> _dbFactory;
 	private readonly IFilesystemService _filesystemService;
 	private readonly IBackgroundScanCoordinator _scanCoordinator;
 	private readonly IDiscMenuProbeRunner _probeRunner;
+	private readonly IDiscWorkQueue _queue;
 	private readonly IHostApplicationLifetime _lifetime;
 	private readonly DiscMenuOptions _options;
 	private readonly ILogger<DiscMenuService> _logger;
 	private readonly ConcurrentDictionary<string, Job> _jobs = new(StringComparer.Ordinal);
-	private readonly SemaphoreSlim _concurrency;
 	private readonly object _startLock = new();
 
 	public DiscMenuService(
@@ -34,6 +34,7 @@ public sealed class DiscMenuService : IDiscMenuService, IDisposable
 		IFilesystemService filesystemService,
 		IBackgroundScanCoordinator scanCoordinator,
 		IDiscMenuProbeRunner probeRunner,
+		IDiscWorkQueue queue,
 		IHostApplicationLifetime lifetime,
 		IOptions<DiscMenuOptions> options,
 		ILogger<DiscMenuService> logger)
@@ -42,10 +43,10 @@ public sealed class DiscMenuService : IDiscMenuService, IDisposable
 		this._filesystemService = filesystemService;
 		this._scanCoordinator = scanCoordinator;
 		this._probeRunner = probeRunner;
+		this._queue = queue;
 		this._lifetime = lifetime;
 		this._options = options.Value;
 		this._logger = logger;
-		this._concurrency = new SemaphoreSlim(Math.Max(1, this._options.MaxConcurrentProbes));
 	}
 
 	/// <inheritdoc />
@@ -71,7 +72,11 @@ public sealed class DiscMenuService : IDiscMenuService, IDisposable
 			if (!this._jobs.TryGetValue(physical, out job!) || (job.Task.IsCompleted && (forceRefresh || job.Task.Result.State != DiscMenuJobState.Completed)))
 			{
 				job = new Job(DateTimeOffset.UtcNow);
-				job.Task = Task.Run(() => this.InspectAsync(rootLabel, relativePath, physical, discType, job.StartedAt), CancellationToken.None);
+				// Blu-ray playlists are mapped to HandBrake titles through the scan (for DVDs it only validates titles).
+				// The scan is queued first (or joined), then the probe right behind it, so both run while this disc is
+				// active in the disc work queue.
+				var scan = this._scanCoordinator.StartOrJoin(rootLabel, relativePath, false);
+				job.Task = this.InspectAsync(physical, discType, job, scan);
 				this._jobs[physical] = job;
 			}
 		}
@@ -88,9 +93,7 @@ public sealed class DiscMenuService : IDiscMenuService, IDisposable
 			}
 		}
 
-		return job.Task.IsCompleted
-			? job.Task.Result
-			: new DiscMenuJobStatus { State = DiscMenuJobState.Inspecting, StartedAt = job.StartedAt };
+		return this.ToStatus(job, physical);
 	}
 
 	/// <inheritdoc />
@@ -99,9 +102,7 @@ public sealed class DiscMenuService : IDiscMenuService, IDisposable
 		var physical = this._filesystemService.ResolvePhysicalPath(rootLabel, relativePath);
 		if (this._jobs.TryGetValue(physical, out var job))
 		{
-			return job.Task.IsCompleted
-				? job.Task.Result
-				: new DiscMenuJobStatus { State = DiscMenuJobState.Inspecting, StartedAt = job.StartedAt };
+			return this.ToStatus(job, physical);
 		}
 
 		return await this.LoadCachedAsync(physical, ct);
@@ -130,45 +131,61 @@ public sealed class DiscMenuService : IDiscMenuService, IDisposable
 		return File.Exists(path) ? (await File.ReadAllBytesAsync(path, ct), menu) : null;
 	}
 
-	private async Task<DiscMenuJobStatus> InspectAsync(string rootLabel, string relativePath, string physical, string discType, DateTimeOffset startedAt)
+	/// <summary>
+	/// Queues the menu probe for the disc (synchronously, before the first await) and finishes the job once it ran.
+	/// Never throws: failures become a Failed status.
+	/// </summary>
+	private async Task<DiscMenuJobStatus> InspectAsync(string physical, string discType, Job job, Task<ScanJobStatus> scan)
 	{
-		var token = this._lifetime.ApplicationStopping;
-		await this._concurrency.WaitAsync(token);
+		var stopping = this._lifetime.ApplicationStopping;
+		var folder = this.ScreenshotFolderFor(physical);
 		try
 		{
-			// Blu-ray playlists are mapped to HandBrake titles through the scan; for DVDs it only validates titles.
-			var scan = await this._scanCoordinator.StartOrGetAsync(rootLabel, relativePath, false, _scanWait, token);
-			var folder = this.ScreenshotFolderFor(physical);
-			if (Directory.Exists(folder))
+			var result = await this._queue.EnqueueAsync(DiscWorkKind.MenuInspection, physical, $"Menu inspection ({discType})", token =>
 			{
-				Directory.Delete(folder, recursive: true);
-			}
+				job.RunningSince = DateTimeOffset.UtcNow;
+				if (Directory.Exists(folder))
+				{
+					Directory.Delete(folder, recursive: true);
+				}
 
-			Directory.CreateDirectory(folder);
-			var result = await this._probeRunner.RunAsync(physical, discType, folder, token);
+				Directory.CreateDirectory(folder);
+				return this._probeRunner.RunAsync(physical, discType, folder, token);
+			}, stopping);
+
 			if (result.Map is not { } map)
 			{
 				return new DiscMenuJobStatus
 				{
 					State = result.Unavailable ? DiscMenuJobState.Unavailable : DiscMenuJobState.Failed,
-					StartedAt = startedAt,
+					StartedAt = job.StartedAt,
 					Error = result.Error,
 				};
 			}
 
-			HandBrakeTitleMapper.Fill(map, scan.State == BackgroundJobState.Completed ? scan.Result?.Titles : null);
-			await this.SaveCacheAsync(physical, map, folder, token);
-			return new DiscMenuJobStatus { State = DiscMenuJobState.Completed, StartedAt = startedAt, Map = map, ScreenshotFolder = folder };
+			// The scan was queued ahead of the probe, so it has finished by now.
+			var scanStatus = await scan;
+			HandBrakeTitleMapper.Fill(map, scanStatus.State == BackgroundJobState.Completed ? scanStatus.Result?.Titles : null);
+			await this.SaveCacheAsync(physical, map, folder, stopping);
+			return new DiscMenuJobStatus { State = DiscMenuJobState.Completed, StartedAt = job.StartedAt, Map = map, ScreenshotFolder = folder };
 		}
 		catch (Exception ex)
 		{
 			this._logger.LogError(ex, "Disc menu inspection failed for {Path}", physical);
-			return new DiscMenuJobStatus { State = DiscMenuJobState.Failed, StartedAt = startedAt, Error = ex.Message };
+			return new DiscMenuJobStatus { State = DiscMenuJobState.Failed, StartedAt = job.StartedAt, Error = ex.Message };
 		}
-		finally
+	}
+
+	private DiscMenuJobStatus ToStatus(Job job, string physical)
+	{
+		if (job.Task.IsCompleted)
 		{
-			this._concurrency.Release();
+			return job.Task.Result;
 		}
+
+		return job.RunningSince is null
+			? new DiscMenuJobStatus { State = DiscMenuJobState.Queued, StartedAt = job.StartedAt, QueuePosition = this._queue.GetDiscPosition(physical) }
+			: new DiscMenuJobStatus { State = DiscMenuJobState.Inspecting, StartedAt = job.StartedAt };
 	}
 
 	private async Task<DiscMenuJobStatus?> LoadCachedAsync(string physical, CancellationToken ct)
@@ -241,11 +258,12 @@ public sealed class DiscMenuService : IDiscMenuService, IDisposable
 			: null;
 	}
 
-	public void Dispose() => this._concurrency.Dispose();
-
 	private sealed class Job(DateTimeOffset startedAt)
 	{
 		public DateTimeOffset StartedAt { get; } = startedAt;
+
+		/// <summary>Set when the disc work queue starts the probe.</summary>
+		public DateTimeOffset? RunningSince { get; set; }
 
 		public Task<DiscMenuJobStatus> Task { get; set; } = default!;
 	}

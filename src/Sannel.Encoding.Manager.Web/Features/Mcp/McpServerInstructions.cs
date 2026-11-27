@@ -8,15 +8,18 @@ public static class McpServerInstructions
 
 		Workflow:
 		1. list_roots, then browse_directory to find the disc folder (discType DVD/BluRay), media folder, or file.
-		2. Discs: scan_disc (if status is "Scanning", wait pollAfterSeconds and call get_scan_status until "Completed";
-		   keep polling while any title's interlace is "pending").
+		2. Discs: scan_disc (if status is "Queued" or "Scanning", wait pollAfterSeconds and call get_scan_status until
+		   "Completed"; keep polling while any title's interlace is "pending").
 		   Folders: list_folder_media_files (call again after ~20 s while any file's interlace is "pending").
-		3. Discs: inspect_disc_menus (poll get_disc_menu_status while "Inspecting"), then get_disc_menu_screenshot with
+		   Only one disc is worked on at a time (scans, menu inspections and interlace probes share one queue);
+		   "Queued" with queuePosition N means N other discs are ahead (0 = this disc is up / its earlier work is running).
+		3. Discs: inspect_disc_menus (poll get_disc_menu_status while "Queued" or "Inspecting"), then get_disc_menu_screenshot with
 		   annotated=true for the relevant menus. Read the button labels in the image and use each button's action
 		   (handBrakeTitle, startChapter, endChapter) to decide which titles or chapter ranges are which episode or feature.
-		4. Names: TV → tvdb_list_cached_series / tvdb_get_episodes (episode name = outputName, plus seasonNumber and
-		   episodeNumber). Movies → omdb_search_movie (title = outputName, year = movieYear, resolution per track from
-		   scan_disc's detectedResolution).
+		4. Names: TV → tvdb_list_cached_series, or tvdb_search_series to find the seriesId by name, then
+		   tvdb_get_episodes (episode name = outputName, plus seasonNumber and episodeNumber). Movies → omdb_search_movies
+		   (list of matches; omdb_get_movie for details by imdbId) or omdb_search_movie (first match) — title = outputName,
+		   year = movieYear, resolution per track from scan_disc's detectedResolution.
 		5. Presets: every title / file has a recommendedPreset from its interlace verdict (DVD titles are always interlaced;
 		   Blu-ray titles and files are checked one by one — extras are often interlaced while the feature is not). Use it
 		   per track (tracks[].presetLabel) when they differ, or as the job presetLabel when all agree. Only use another

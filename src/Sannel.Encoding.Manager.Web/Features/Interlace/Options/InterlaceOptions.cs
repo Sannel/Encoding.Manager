@@ -21,9 +21,6 @@ public class InterlaceOptions
 	/// <summary>Kill an ffmpeg sample run after this many seconds.</summary>
 	public int ProbeTimeoutSeconds { get; set; } = 120;
 
-	/// <summary>ffmpeg processes run at the same time.</summary>
-	public int MaxConcurrentProbes { get; set; } = 1;
-
 	/// <summary>Interlaced frames (TFF + BFF) at or above this percentage of decided frames → interlaced.</summary>
 	public double InterlacedThresholdPercent { get; set; } = 10;
 

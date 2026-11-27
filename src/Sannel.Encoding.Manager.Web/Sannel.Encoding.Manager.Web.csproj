@@ -32,6 +32,10 @@
     <ProjectReference Include="..\Sannel.Encoding.Manager.DiscMenu.Probe\Sannel.Encoding.Manager.DiscMenu.Probe.csproj" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Sannel.Encoding.Manager.Web.Tests" />
+  </ItemGroup>
+
   <PropertyGroup>
     <DiscMenuProbeProject>$(MSBuildThisFileDirectory)..\Sannel.Encoding.Manager.DiscMenu.Probe\Sannel.Encoding.Manager.DiscMenu.Probe.csproj</DiscMenuProbeProject>
   </PropertyGroup>

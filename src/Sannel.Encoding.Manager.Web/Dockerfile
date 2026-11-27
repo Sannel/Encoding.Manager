@@ -1,3 +1,52 @@
+# Sannel Encoding Manager web app — with everything needed to scan discs (HandBrakeCLI), map disc menus and take menu
+# screenshots (libdvdnav, libbluray + BD-J/Java, libvlc), and detect interlacing (ffmpeg).
+#
+# Build from the repository root (podman or docker):
+#   podman build -f src/Sannel.Encoding.Manager.Web/Dockerfile -t sannel-encoding-manager .
+# or: pwsh scripts/container/build.ps1   (scripts/container/build.sh without PowerShell)
+
+ARG HANDBRAKE_VERSION=1.11.2
+ARG HANDBRAKE_SHA256=12b046350f2422dc28783ff94229aff4ba5fe5e683431e057355d36163b2593a
+
+# ---------------------------------------------------------------------------------------------------------------------
+# HandBrakeCLI, compiled from a pinned source release (distro packages lag behind HandBrake:MinimumVersion).
+# Same Ubuntu release as the aspnet:10.0 base so the shared libraries match.
+# ---------------------------------------------------------------------------------------------------------------------
+FROM docker.io/library/ubuntu:24.04 AS handbrake
+ARG HANDBRAKE_VERSION
+ARG HANDBRAKE_SHA256
+ARG DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        autoconf automake build-essential ca-certificates cmake curl git libass-dev libbz2-dev libfontconfig-dev \
+        libfreetype-dev libfribidi-dev libharfbuzz-dev libjansson-dev liblzma-dev libmp3lame-dev libnuma-dev \
+        libogg-dev libopus-dev libsamplerate0-dev libspeex-dev libssl-dev libtheora-dev libtool libtool-bin \
+        libturbojpeg0-dev libvorbis-dev libvpx-dev libx264-dev libxml2-dev m4 make meson nasm ninja-build patch \
+        pkg-config python3 tar xz-utils zlib1g-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /build
+RUN curl -fsSL -o handbrake.tar.bz2 \
+        "https://github.com/HandBrake/HandBrake/releases/download/${HANDBRAKE_VERSION}/HandBrake-${HANDBRAKE_VERSION}-source.tar.bz2" \
+    && echo "${HANDBRAKE_SHA256}  handbrake.tar.bz2" | sha256sum -c - \
+    && tar -xjf handbrake.tar.bz2 --strip-components=1 \
+    && rm handbrake.tar.bz2
+
+# CLI only; no hardware encoders (scans and software encodes need none, and they would add driver dependencies).
+RUN ./configure --disable-gtk --disable-qsv --disable-nvenc --disable-nvdec --disable-vce \
+        --launch-jobs="$(nproc)" --launch \
+    && install -D -m 0755 build/HandBrakeCLI /out/HandBrakeCLI \
+    && rm -rf build
+
+# The runtime packages HandBrakeCLI links against, for the final stage to install.
+RUN ldd /out/HandBrakeCLI | awk '/=> \// { print $3 }' | xargs -r readlink -f \
+        | xargs -r dpkg -S 2>/dev/null | cut -d: -f1 | sort -u > /out/runtime-packages.txt \
+    && cat /out/runtime-packages.txt
+
+# ---------------------------------------------------------------------------------------------------------------------
+# .NET build
+# ---------------------------------------------------------------------------------------------------------------------
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
@@ -21,18 +70,49 @@ RUN dotnet publish src/Sannel.Encoding.Manager.Web/Sannel.Encoding.Manager.Web.c
     --no-restore \
     --output /app/publish
 
+# ---------------------------------------------------------------------------------------------------------------------
+# Runtime
+# ---------------------------------------------------------------------------------------------------------------------
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
+ARG DEBIAN_FRONTEND=noninteractive
 
-# Disc menu inspection (MCP inspect_disc_menus): libdvdnav for DVD menus, libbluray for Blu-ray menus,
-# libvlc for menu screenshots. For BD-J (Java) menus also install libbluray-bdj and a JRE
-# (e.g. openjdk-17-jre-headless) and set DiscMenu__JavaHome.
-# Interlace detection: ffmpeg (Debian's build includes the libbluray "bluray:" protocol) runs the idet filter.
+COPY --from=handbrake /out/runtime-packages.txt /tmp/handbrake-runtime-packages.txt
+
+# - HandBrakeCLI's shared libraries (from the handbrake stage's ldd).
+# - Disc menu inspection: libdvdnav (DVD menus), libbluray (Blu-ray menus), libbluray-bdj + a JRE (BD-J / Java menus),
+#   libvlc (menu screenshots), fonts for the numbered button annotations.
+# - Interlace detection: ffmpeg (Ubuntu's build includes the libbluray "bluray:" protocol) runs the idet filter.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libdvdnav4 libbluray2 libvlc5 vlc-plugin-base ffmpeg \
-    && rm -rf /var/lib/apt/lists/*
+    && apt-get install -y --no-install-recommends \
+        $(cat /tmp/handbrake-runtime-packages.txt) \
+        libdvdnav4 libbluray2 libbluray-bdj openjdk-17-jre-headless \
+        libvlc5 vlc-plugin-base ffmpeg fontconfig fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/* /tmp/handbrake-runtime-packages.txt \
+    && ln -s "/usr/lib/jvm/java-17-openjdk-$(dpkg --print-architecture)" /usr/lib/jvm/bdj-java
+
+COPY --from=handbrake /out/HandBrakeCLI /usr/local/bin/HandBrakeCLI
+
+# Fail the build early when a tool or library is missing.
+RUN HandBrakeCLI --version \
+    && ffmpeg -hide_banner -protocols 2>/dev/null | grep -qw bluray \
+    && ldconfig -p | grep -q 'libdvdnav.so.4' \
+    && ldconfig -p | grep -q 'libbluray.so.2' \
+    && ldconfig -p | grep -q 'libvlc.so.5' \
+    && ls /usr/share/java/libbluray-j2se-*.jar \
+    && /usr/lib/jvm/bdj-java/bin/java -version
+
+# Everything the app writes goes under /app/data (mount a volume there; the default SQLite database is
+# /app/data/encoding.db). Media roots are mounted by the user, e.g. -v /srv/rips:/media:ro with
+# Filesystem__Roots__0__Label=Rips and Filesystem__Roots__0__Path=/media.
+ENV ASPNETCORE_HTTP_PORTS=8080 \
+    HandBrake__ExecutablePath=/usr/local/bin/HandBrakeCLI \
+    HandBrake__ScanOutputPath=/app/data/handbrake-scans \
+    DiscMenu__OutputPath=/app/data/disc-menus \
+    DiscMenu__JavaHome=/usr/lib/jvm/bdj-java
 
 WORKDIR /app
 EXPOSE 8080
+VOLUME ["/app/data"]
 
 COPY --from=build /app/publish .
 

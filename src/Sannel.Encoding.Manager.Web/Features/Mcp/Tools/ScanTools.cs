@@ -43,8 +43,9 @@ public class ScanTools
 	[McpServerTool(Name = "scan_disc", ReadOnly = true)]
 	[Description("""
 		Scans a DVD or Blu-ray disc folder with HandBrake and returns its titles. Results are cached for 24 hours, so repeat
-		scans are instant. An uncached scan can take minutes: if status is "Scanning", wait pollAfterSeconds and call
-		get_scan_status. Only use forceRescan when the user asks for it — it is rate-limited.
+		scans are instant. An uncached scan can take minutes, and only one disc is worked on at a time: if status is
+		"Queued" (queuePosition = discs ahead) or "Scanning", wait pollAfterSeconds and call get_scan_status. Only use
+		forceRescan when the user asks for it — it is rate-limited.
 		Each title has an interlace verdict and a recommendedPreset: DVD titles are always interlaced; Blu-ray titles are
 		checked one by one (extras are often interlaced while the feature is not). While any title's interlace is "pending",
 		wait pollAfterSeconds and call get_scan_status again. Use each title's recommendedPreset as that track's presetLabel.
@@ -130,7 +131,9 @@ public class ScanTools
 		{
 			throw new McpException(status.State == BackgroundJobState.Failed
 				? $"The disc scan failed: {status.Error}"
-				: "The disc is still being scanned. Poll get_scan_status, then try again.");
+				: status.State == BackgroundJobState.Queued
+					? "The disc scan is queued behind other disc work. Poll get_scan_status, then try again."
+					: "The disc is still being scanned. Poll get_scan_status, then try again.");
 		}
 
 		return status.Result.Titles.FirstOrDefault(t => t.TitleNumber == titleNumber)
@@ -141,6 +144,8 @@ public class ScanTools
 	{
 		switch (status.State)
 		{
+			case BackgroundJobState.Queued:
+				return new McpScanResult { Status = "Queued", StartedAt = status.StartedAt, QueuePosition = status.QueuePosition, PollAfterSeconds = PollAfterSeconds };
 			case BackgroundJobState.Running:
 				return new McpScanResult { Status = "Scanning", StartedAt = status.StartedAt, PollAfterSeconds = PollAfterSeconds };
 			case BackgroundJobState.Failed:

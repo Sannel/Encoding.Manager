@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using Sannel.Encoding.Manager.HandBrake;
+using Sannel.Encoding.Manager.Web.Features.DiscWork.Dto;
+using Sannel.Encoding.Manager.Web.Features.DiscWork.Services;
 using Sannel.Encoding.Manager.Web.Features.Filesystem.Services;
 using Sannel.Encoding.Manager.Web.Features.Interlace.Services;
 using Sannel.Encoding.Manager.Web.Features.Scan.Dto;
@@ -15,6 +17,7 @@ public class BackgroundScanCoordinator : IBackgroundScanCoordinator
 	// Resolved lazily: HandBrakeService throws from its constructor when HandBrakeCLI is missing, and that
 	// must only fail scans — not every tool that happens to depend on this coordinator.
 	private readonly IServiceProvider _services;
+	private readonly IDiscWorkQueue _queue;
 	private readonly IHostApplicationLifetime _lifetime;
 	private readonly ILogger<BackgroundScanCoordinator> _logger;
 	private readonly ConcurrentDictionary<string, Entry> _entries = new(StringComparer.Ordinal);
@@ -23,11 +26,13 @@ public class BackgroundScanCoordinator : IBackgroundScanCoordinator
 	public BackgroundScanCoordinator(
 		IFilesystemService filesystemService,
 		IServiceProvider services,
+		IDiscWorkQueue queue,
 		IHostApplicationLifetime lifetime,
 		ILogger<BackgroundScanCoordinator> logger)
 	{
 		this._filesystemService = filesystemService;
 		this._services = services;
+		this._queue = queue;
 		this._lifetime = lifetime;
 		this._logger = logger;
 	}
@@ -35,21 +40,7 @@ public class BackgroundScanCoordinator : IBackgroundScanCoordinator
 	/// <inheritdoc />
 	public async Task<ScanJobStatus> StartOrGetAsync(string rootLabel, string relativePath, bool forceRescan, TimeSpan maxWait, CancellationToken ct = default)
 	{
-		var physicalPath = this._filesystemService.ResolvePhysicalPath(rootLabel, relativePath);
-		this.EvictExpired();
-
-		Entry entry;
-		lock (this._startLock)
-		{
-			// Re-run when forced, or when the last attempt failed (e.g. HandBrake was installed since).
-			if (!this._entries.TryGetValue(physicalPath, out entry!)
-				|| (entry.Task.IsCompleted && (forceRescan || !entry.Task.IsCompletedSuccessfully || !entry.Task.Result.IsSuccess)))
-			{
-				entry = this.Start(physicalPath, forceRescan);
-				this._entries[physicalPath] = entry;
-			}
-		}
-
+		var (physicalPath, entry) = this.GetOrStart(rootLabel, relativePath, forceRescan);
 		if (!entry.Task.IsCompleted && maxWait > TimeSpan.Zero)
 		{
 			try
@@ -58,7 +49,7 @@ public class BackgroundScanCoordinator : IBackgroundScanCoordinator
 			}
 			catch (TimeoutException)
 			{
-				// Still running — the caller polls.
+				// Still queued or running — the caller polls.
 			}
 			catch (Exception) when (entry.Task.IsCompleted)
 			{
@@ -66,7 +57,14 @@ public class BackgroundScanCoordinator : IBackgroundScanCoordinator
 			}
 		}
 
-		return entry.ToStatus(physicalPath);
+		return this.ToStatus(entry, physicalPath);
+	}
+
+	/// <inheritdoc />
+	public Task<ScanJobStatus> StartOrJoin(string rootLabel, string relativePath, bool forceRescan)
+	{
+		var (physicalPath, entry) = this.GetOrStart(rootLabel, relativePath, forceRescan);
+		return this.WaitForCompletionAsync(entry, physicalPath);
 	}
 
 	/// <inheritdoc />
@@ -74,35 +72,90 @@ public class BackgroundScanCoordinator : IBackgroundScanCoordinator
 	{
 		var physicalPath = this._filesystemService.ResolvePhysicalPath(rootLabel, relativePath);
 		this.EvictExpired();
-		return this._entries.TryGetValue(physicalPath, out var entry) ? entry.ToStatus(physicalPath) : null;
+		return this._entries.TryGetValue(physicalPath, out var entry) ? this.ToStatus(entry, physicalPath) : null;
+	}
+
+	private (string PhysicalPath, Entry Entry) GetOrStart(string rootLabel, string relativePath, bool forceRescan)
+	{
+		var physicalPath = this._filesystemService.ResolvePhysicalPath(rootLabel, relativePath);
+		this.EvictExpired();
+
+		lock (this._startLock)
+		{
+			// Re-run when forced, or when the last attempt failed (e.g. HandBrake was installed since).
+			if (!this._entries.TryGetValue(physicalPath, out var entry)
+				|| (entry.Task.IsCompleted && (forceRescan || !entry.Task.IsCompletedSuccessfully || !entry.Task.Result.IsSuccess)))
+			{
+				entry = this.Start(physicalPath, forceRescan);
+				this._entries[physicalPath] = entry;
+			}
+
+			return (physicalPath, entry);
+		}
+	}
+
+	private async Task<ScanJobStatus> WaitForCompletionAsync(Entry entry, string physicalPath)
+	{
+		try
+		{
+			await entry.Task;
+		}
+		catch (Exception)
+		{
+			// Reported as Failed by ToStatus.
+		}
+
+		return this.ToStatus(entry, physicalPath);
+	}
+
+	private ScanJobStatus ToStatus(Entry entry, string physicalPath)
+	{
+		var status = entry.ToStatus(physicalPath);
+		return status.State == BackgroundJobState.Queued
+			? new ScanJobStatus { State = status.State, PhysicalPath = physicalPath, StartedAt = status.StartedAt, QueuePosition = this._queue.GetDiscPosition(physicalPath) }
+			: status;
 	}
 
 	private Entry Start(string physicalPath, bool forceRescan)
 	{
 		var entry = new Entry { StartedAt = DateTimeOffset.UtcNow };
-		var token = this._lifetime.ApplicationStopping;
-		entry.Task = Task.Run(async () =>
-		{
-			try
-			{
-				var handBrake = this._services.GetRequiredService<IHandBrakeService>();
-				var result = await handBrake.ScanAsync(physicalPath, forceRescan, token);
-				entry.CompletedAt = DateTimeOffset.UtcNow;
-				if (result.IsSuccess)
-				{
-					await this.StartInterlaceProbesAsync(physicalPath, result, token);
-				}
-
-				return result;
-			}
-			catch (Exception ex)
-			{
-				this._logger.LogError(ex, "Background scan failed for {Path}", physicalPath);
-				entry.CompletedAt = DateTimeOffset.UtcNow;
-				throw;
-			}
-		}, CancellationToken.None);
+		// Queued synchronously: anything the caller queues for this disc next runs after the scan.
+		entry.Task = this.RunAsync(entry, physicalPath, forceRescan);
 		return entry;
+	}
+
+	private async Task<HandBrakeScanResult> RunAsync(Entry entry, string physicalPath, bool forceRescan)
+	{
+		try
+		{
+			return await this._queue.EnqueueAsync(
+				DiscWorkKind.Scan,
+				physicalPath,
+				forceRescan ? "HandBrake scan (forced)" : "HandBrake scan",
+				async token =>
+				{
+					entry.RunningSince = DateTimeOffset.UtcNow;
+					var handBrake = this._services.GetRequiredService<IHandBrakeService>();
+					var result = await handBrake.ScanAsync(physicalPath, forceRescan, token);
+					if (result.IsSuccess)
+					{
+						// Queued while this disc is still active, so its probes run before the next disc starts.
+						await this.StartInterlaceProbesAsync(physicalPath, result, token);
+					}
+
+					return result;
+				},
+				this._lifetime.ApplicationStopping);
+		}
+		catch (Exception ex)
+		{
+			this._logger.LogError(ex, "Background scan failed for {Path}", physicalPath);
+			throw;
+		}
+		finally
+		{
+			entry.CompletedAt = DateTimeOffset.UtcNow;
+		}
 	}
 
 	/// <summary>
@@ -141,13 +194,21 @@ public class BackgroundScanCoordinator : IBackgroundScanCoordinator
 
 		public DateTimeOffset StartedAt { get; init; }
 
+		/// <summary>Set when the disc work queue starts the scan.</summary>
+		public DateTimeOffset? RunningSince { get; set; }
+
 		public DateTimeOffset? CompletedAt { get; set; }
 
 		public ScanJobStatus ToStatus(string physicalPath)
 		{
 			if (!this.Task.IsCompleted)
 			{
-				return new ScanJobStatus { State = BackgroundJobState.Running, PhysicalPath = physicalPath, StartedAt = this.StartedAt };
+				return new ScanJobStatus
+				{
+					State = this.RunningSince is null ? BackgroundJobState.Queued : BackgroundJobState.Running,
+					PhysicalPath = physicalPath,
+					StartedAt = this.StartedAt,
+				};
 			}
 
 			if (this.Task.IsCompletedSuccessfully)

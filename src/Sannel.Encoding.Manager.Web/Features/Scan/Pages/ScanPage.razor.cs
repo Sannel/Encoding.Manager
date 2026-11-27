@@ -5,17 +5,21 @@ using Sannel.Encoding.Manager.Web.Features.Filesystem.Dto;
 using Sannel.Encoding.Manager.Web.Features.Filesystem.Services;
 using Sannel.Encoding.Manager.Web.Features.Scan.Components;
 using Sannel.Encoding.Manager.Web.Features.Scan.Dto;
+using Sannel.Encoding.Manager.Web.Features.Scan.Services;
 using Sannel.Encoding.Manager.HandBrake;
 
 namespace Sannel.Encoding.Manager.Web.Features.Scan.Pages;
 
-public partial class ScanPage : ComponentBase
+public partial class ScanPage : ComponentBase, IDisposable
 {
+	/// <summary>How long each status check waits for the queued scan before the page refreshes its progress text.</summary>
+	private static readonly TimeSpan _pollInterval = TimeSpan.FromSeconds(2);
+
 	[Inject]
 	private IFilesystemService FilesystemService { get; set; } = default!;
 
 	[Inject]
-	private IHandBrakeService HandBrakeService { get; set; } = default!;
+	private IBackgroundScanCoordinator ScanCoordinator { get; set; } = default!;
 
 	[Inject]
 	private ISnackbar Snackbar { get; set; } = default!;
@@ -35,7 +39,9 @@ public partial class ScanPage : ComponentBase
 	[SupplyParameterFromQuery(Name = "selectionType")]
 	private string? SelectionType { get; set; }
 
+	private readonly CancellationTokenSource _disposed = new();
 	private bool _isScanning;
+	private string? _scanProgress;
 	private string? _errorMessage;
 	private HandBrakeScanResult? _scanResult;
 	private IReadOnlyList<FileEntryResponse> _folderFiles = [];
@@ -67,7 +73,7 @@ public partial class ScanPage : ComponentBase
 
 	private string PageHeading => this.IsFileSelection ? "Single File" : this.IsFolderSelection ? "Folder Tracks" : "Scan Disc";
 
-	private string LoadingMessage => (this.IsFolderSelection || this.IsFileSelection) ? "Finding media files…" : "Scanning disc…";
+	private string LoadingMessage => (this.IsFolderSelection || this.IsFileSelection) ? "Finding media files…" : this._scanProgress ?? "Scanning disc…";
 
 	private string RefreshButtonText => (this.IsFolderSelection || this.IsFileSelection) ? "Refresh Files" : "Rescan Disc";
 
@@ -121,13 +127,29 @@ public partial class ScanPage : ComponentBase
 				return;
 			}
 
-			var physicalPath = this.FilesystemService.ResolvePhysicalPath(this.Root!, this.Path!);
-			this._scanResult = await this.HandBrakeService.ScanAsync(physicalPath, forceRescan);
-
-			if (!this._scanResult.IsSuccess)
+			// Through the disc work queue (one disc at a time), shared with MCP scans of the same disc.
+			var token = this._disposed.Token;
+			var status = await this.ScanCoordinator.StartOrGetAsync(this.Root!, this.Path!, forceRescan, _pollInterval, token);
+			while (status.State is BackgroundJobState.Queued or BackgroundJobState.Running)
 			{
+				this._scanProgress = DescribeProgress(status);
+				this.StateHasChanged();
+				status = await this.ScanCoordinator.StartOrGetAsync(this.Root!, this.Path!, false, _pollInterval, token);
+			}
+
+			if (status is { State: BackgroundJobState.Completed, Result: { } result })
+			{
+				this._scanResult = result;
+			}
+			else
+			{
+				this._errorMessage = $"Scan failed: {status.Error ?? "Unknown error"}";
 				this.Snackbar.Add("Scan failed.", Severity.Error);
 			}
+		}
+		catch (OperationCanceledException) when (this._disposed.IsCancellationRequested)
+		{
+			// The user left the page; the scan keeps running in the queue.
 		}
 		catch (ArgumentException)
 		{
@@ -141,7 +163,21 @@ public partial class ScanPage : ComponentBase
 		finally
 		{
 			this._isScanning = false;
+			this._scanProgress = null;
 		}
+	}
+
+	private static string DescribeProgress(ScanJobStatus status) => status switch
+	{
+		{ State: BackgroundJobState.Running } => "Scanning disc…",
+		{ QueuePosition: > 0 and var position } => $"Queued — {position} disc(s) ahead…",
+		_ => "Queued — starting shortly…",
+	};
+
+	public void Dispose()
+	{
+		this._disposed.Cancel();
+		this._disposed.Dispose();
 	}
 
 	private void OnModeChanged(ScanMode mode)

@@ -36,8 +36,8 @@ public class DiscMenuTools
 		button does — open another menu (menuId), play a title (handBrakeTitle = scan_disc titleNumber, startChapter,
 		endChapter, and what happens after), or change audio/subtitles. Use it to learn which titles or chapter ranges
 		are which episodes or features, then read button labels with get_disc_menu_screenshot.
-		The first inspection can take a few minutes: if status is "Inspecting", wait pollAfterSeconds and call
-		get_disc_menu_status. Results are cached. Only use forceRefresh when the user asks — it is rate-limited.
+		The first inspection can take a few minutes, and only one disc is worked on at a time: if status is "Queued"
+		(queuePosition = discs ahead) or "Inspecting", wait pollAfterSeconds and call get_disc_menu_status. Results are cached. Only use forceRefresh when the user asks — it is rate-limited.
 		""")]
 	public async Task<McpDiscMenuResult> InspectDiscMenusAsync(
 		[Description("Root label from list_roots.")] string root,
@@ -105,6 +105,7 @@ public class DiscMenuTools
 
 	private static McpDiscMenuResult ToResult(DiscMenuJobStatus status) => status.State switch
 	{
+		DiscMenuJobState.Queued => new McpDiscMenuResult { Status = "Queued", StartedAt = status.StartedAt, QueuePosition = status.QueuePosition, PollAfterSeconds = ScanTools.PollAfterSeconds },
 		DiscMenuJobState.Inspecting => new McpDiscMenuResult { Status = "Inspecting", StartedAt = status.StartedAt, PollAfterSeconds = ScanTools.PollAfterSeconds },
 		DiscMenuJobState.Completed => new McpDiscMenuResult { Status = "Completed", StartedAt = status.StartedAt, MenuMap = status.Map },
 		_ => new McpDiscMenuResult { Status = status.State.ToString(), StartedAt = status.StartedAt, Error = status.Error },

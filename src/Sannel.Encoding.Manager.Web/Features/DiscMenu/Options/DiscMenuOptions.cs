@@ -25,8 +25,6 @@ public class DiscMenuOptions
 
 	public int ProbeTimeoutSeconds { get; set; } = 1800;
 
-	public int MaxConcurrentProbes { get; set; } = 1;
-
 	public int MaxMenus { get; set; } = 64;
 
 	public int MaxActions { get; set; } = 500;

@@ -19,6 +19,9 @@ dotnet run --project src/Sannel.Encoding.Manager.Web/Sannel.Encoding.Manager.Web
 
 # Run the encoding runner locally
 dotnet run --project src/Sannel.Encoding.Runner/Sannel.Encoding.Runner.csproj
+
+# Build the server container image (HandBrakeCLI + disc menu tools + ffmpeg) with podman
+pwsh scripts/container/build.ps1
 ```
 
 ## Solution Structure
@@ -58,6 +61,10 @@ dotnet run --project src/Sannel.Encoding.Runner -- configure
 ```
 
 Values prefixed with `enc:` in the config file are transparently decrypted at startup. This file should be in `.gitignore` (it may contain secrets).
+
+## Disc Work Queue
+
+Everything that reads a disc — HandBrake scans (`BackgroundScanCoordinator`, used by both the Scan page and MCP), menu inspections (`DiscMenuService`) and ffmpeg interlace probes (`InterlaceService`) — goes through `IDiscWorkQueue` (`Features/DiscWork/`). Only one disc is worked on at a time: discs wait in FIFO order, and the active disc's items (including ones it queues while active, such as a scan's interlace probes) run one at a time before the next disc starts. `DiscWorkQueueWorker` (a hosted service) is the only consumer. Never start disc work with `Task.Run` or call `IHandBrakeService.ScanAsync` directly from the web app; enqueue it, and do not await other queue items from inside a queued item (that deadlocks).
 
 ## SignalR
 

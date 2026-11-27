@@ -4,6 +4,8 @@ using Microsoft.Extensions.Options;
 using Sannel.Encoding.Manager.HandBrake;
 using Sannel.Encoding.Manager.Web.Features.Data;
 using Sannel.Encoding.Manager.Web.Features.DiscMenu.Services;
+using Sannel.Encoding.Manager.Web.Features.DiscWork.Dto;
+using Sannel.Encoding.Manager.Web.Features.DiscWork.Services;
 using Sannel.Encoding.Manager.Web.Features.Interlace.Dto;
 using Sannel.Encoding.Manager.Web.Features.Interlace.Entities;
 using Sannel.Encoding.Manager.Web.Features.Interlace.Options;
@@ -11,7 +13,7 @@ using Sannel.Encoding.Manager.Web.Features.Interlace.Options;
 namespace Sannel.Encoding.Manager.Web.Features.Interlace.Services;
 
 /// <inheritdoc />
-public sealed class InterlaceService : IInterlaceService, IDisposable
+public sealed class InterlaceService : IInterlaceService
 {
 	/// <summary>Bump when the probe or thresholds change so cached rows are re-probed.</summary>
 	public const int CurrentProbeVersion = 2;
@@ -24,9 +26,9 @@ public sealed class InterlaceService : IInterlaceService, IDisposable
 	private readonly IFfmpegLocator _locator;
 	private readonly InterlaceClassifier _classifier;
 	private readonly InterlaceOptions _options;
+	private readonly IDiscWorkQueue _queue;
 	private readonly IHostApplicationLifetime _lifetime;
 	private readonly ILogger<InterlaceService> _logger;
-	private readonly SemaphoreSlim _concurrency;
 	private readonly ConcurrentDictionary<(string Path, int Playlist), Task> _inFlight = new();
 	private readonly ConcurrentDictionary<(string Path, int Playlist), DateTimeOffset> _failed = new();
 
@@ -36,6 +38,7 @@ public sealed class InterlaceService : IInterlaceService, IDisposable
 		IFfmpegLocator locator,
 		InterlaceClassifier classifier,
 		IOptions<InterlaceOptions> options,
+		IDiscWorkQueue queue,
 		IHostApplicationLifetime lifetime,
 		ILogger<InterlaceService> logger)
 	{
@@ -44,9 +47,9 @@ public sealed class InterlaceService : IInterlaceService, IDisposable
 		this._locator = locator;
 		this._classifier = classifier;
 		this._options = options.Value;
+		this._queue = queue;
 		this._lifetime = lifetime;
 		this._logger = logger;
-		this._concurrency = new SemaphoreSlim(Math.Max(1, this._options.MaxConcurrentProbes));
 	}
 
 	/// <inheritdoc />
@@ -149,44 +152,47 @@ public sealed class InterlaceService : IInterlaceService, IDisposable
 			return;
 		}
 
-		_ = Task.Run(async () =>
-		{
-			var token = this._lifetime.ApplicationStopping;
-			try
-			{
-				await this._concurrency.WaitAsync(token);
-				try
-				{
-					var measurement = await probe(token);
-					if (measurement is null)
-					{
-						this._failed[key] = DateTimeOffset.UtcNow;
-						return;
-					}
+		// Not Task.Run: the item must be queued before this returns, so a scan that queues its titles' probes keeps its
+		// disc active until they have run.
+		_ = this.RunProbeAsync(key, stamp, handBrakeDetected, probe, gate);
+	}
 
-					var ffmpeg = await this._locator.GetAsync(token);
-					await this.SaveAsync(key, stamp, measurement, handBrakeDetected, ffmpeg.Version, token);
-				}
-				finally
+	private async Task RunProbeAsync((string Path, int Playlist) key, (long Size, DateTimeOffset LastWrite)? stamp, bool? handBrakeDetected, Func<CancellationToken, Task<InterlaceMeasurement?>> probe, TaskCompletionSource gate)
+	{
+		var stopping = this._lifetime.ApplicationStopping;
+		var isFile = key.Playlist == InterlaceProbeCache.FilePlaylist;
+		var discKey = isFile ? Path.GetDirectoryName(key.Path) ?? key.Path : key.Path;
+		var description = isFile ? $"Interlace probe of {Path.GetFileName(key.Path)}" : $"Interlace probe of playlist {key.Playlist}";
+		try
+		{
+			await this._queue.EnqueueAsync(DiscWorkKind.InterlaceProbe, discKey, description, async token =>
+			{
+				var measurement = await probe(token);
+				if (measurement is null)
 				{
-					this._concurrency.Release();
+					this._failed[key] = DateTimeOffset.UtcNow;
+					return false;
 				}
-			}
-			catch (OperationCanceledException) when (token.IsCancellationRequested)
-			{
-				// Shutting down.
-			}
-			catch (Exception ex)
-			{
-				this._logger.LogError(ex, "Interlace probe failed for {Path} playlist {Playlist}", key.Path, key.Playlist);
-				this._failed[key] = DateTimeOffset.UtcNow;
-			}
-			finally
-			{
-				this._inFlight.TryRemove(key, out _);
-				gate.TrySetResult();
-			}
-		}, CancellationToken.None);
+
+				var ffmpeg = await this._locator.GetAsync(token);
+				await this.SaveAsync(key, stamp, measurement, handBrakeDetected, ffmpeg.Version, token);
+				return true;
+			}, stopping);
+		}
+		catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+		{
+			// Shutting down.
+		}
+		catch (Exception ex)
+		{
+			this._logger.LogError(ex, "Interlace probe failed for {Path} playlist {Playlist}", key.Path, key.Playlist);
+			this._failed[key] = DateTimeOffset.UtcNow;
+		}
+		finally
+		{
+			this._inFlight.TryRemove(key, out _);
+			gate.TrySetResult();
+		}
 	}
 
 	private bool RecentlyFailed((string Path, int Playlist) key)
@@ -271,5 +277,4 @@ public sealed class InterlaceService : IInterlaceService, IDisposable
 		return folder.Exists ? (0, new DateTimeOffset(folder.LastWriteTimeUtc, TimeSpan.Zero)) : null;
 	}
 
-	public void Dispose() => this._concurrency.Dispose();
 }

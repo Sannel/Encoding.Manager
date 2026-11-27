@@ -10,7 +10,14 @@ public class ScanJobStatus
 	/// <summary>The physical path being scanned.</summary>
 	public required string PhysicalPath { get; init; }
 
+	/// <summary>When the scan was requested.</summary>
 	public required DateTimeOffset StartedAt { get; init; }
+
+	/// <summary>
+	/// While <see cref="State"/> is <see cref="BackgroundJobState.Queued"/>: the disc's place in the disc work queue
+	/// (0 = this disc is being worked on, N = N other discs ahead).
+	/// </summary>
+	public int? QueuePosition { get; init; }
 
 	public DateTimeOffset? CompletedAt { get; init; }
 

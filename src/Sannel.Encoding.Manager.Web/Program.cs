@@ -19,6 +19,7 @@ using Sannel.Encoding.Manager.Web.Features.Data.Options;
 using Sannel.Encoding.Manager.Web.Features.Filesystem.Services;
 using Sannel.Encoding.Manager.Web.Features.DiscMenu.Options;
 using Sannel.Encoding.Manager.Web.Features.DiscMenu.Services;
+using Sannel.Encoding.Manager.Web.Features.DiscWork.Services;
 using Sannel.Encoding.Manager.Web.Features.Interlace.Options;
 using Sannel.Encoding.Manager.Web.Features.Interlace.Services;
 using Sannel.Encoding.Manager.Web.Features.Filesystem.Options;
@@ -208,6 +209,11 @@ builder.Services.Configure<QueueOptions>(builder.Configuration.GetSection("Queue
 builder.Services.AddSingleton<QueueChangeNotifier>();
 builder.Services.AddScoped<IEncodeQueueService, EncodeQueueService>();
 builder.Services.AddScoped<IPresetService, PresetService>();
+
+// Disc work queue: scans, menu inspections and interlace probes run one disc at a time, one item at a time
+builder.Services.AddSingleton<DiscWorkQueue>();
+builder.Services.AddSingleton<IDiscWorkQueue>(sp => sp.GetRequiredService<DiscWorkQueue>());
+builder.Services.AddHostedService<DiscWorkQueueWorker>();
 
 // Shared encode-job submission (Scan page + MCP) and background disc scans
 builder.Services.AddScoped<IEncodeJobSubmissionService, EncodeJobSubmissionService>();
