@@ -11,8 +11,8 @@ dotnet build --configuration Release
 dotnet test --configuration Release --verbosity normal
 
 # Run a single test class or method
-dotnet test tests/Sannel.Encoding.Manager.HandBrake.Tests --filter "FullyQualifiedName~HandBrakeServiceTests"
-dotnet test tests/Sannel.Encoding.Manager.HandBrake.Tests --filter "FullyQualifiedName~HandBrakeServiceTests.SomeMethodName"
+dotnet test --project tests/Sannel.Encoding.Manager.HandBrake.Tests --filter-class "*HandBrakeServiceTests"
+dotnet test --project tests/Sannel.Encoding.Manager.HandBrake.Tests --filter-method "*HandBrakeServiceTests.SomeMethodName"
 
 # Run the web app locally
 dotnet run --project src/Sannel.Encoding.Manager.Web/Sannel.Encoding.Manager.Web.csproj
@@ -27,7 +27,10 @@ pwsh scripts/container/build.ps1
 
 ## Solution Structure
 
-This is a multi-project .NET 10 solution (`Sannel.Encoding.Manager.slnx`):
+This is a multi-project .NET 11 solution (`Sannel.Encoding.Manager.slnx`). Shared build settings live at the repo root:
+`global.json` (SDK pin, Microsoft.Testing.Platform for `dotnet test`), `Directory.Build.props` (target framework,
+nullable, implicit usings, version, runtime async) and `Directory.Packages.props` (every package version — project files
+reference packages **without** a `Version`; add or bump versions only there).
 
 | Project | Role |
 |---|---|
@@ -81,7 +84,7 @@ Everything that reads a disc — HandBrake scans (`BackgroundScanCoordinator`, u
 
 ## Testing
 
-- **Framework**: xUnit + NSubstitute (mocking)
+- **Framework**: xUnit v3 (`xunit.v3`, run through Microsoft.Testing.Platform) + NSubstitute (mocking). Test projects are executables (`<OutputType>Exe</OutputType>`); use `TestContext.Current.CancellationToken` for cancellation tokens and `Assert.SkipWhen` for platform-specific tests.
 - Test projects live under `tests/`
 - Use `NSubstitute.Substitute.For<T>()` to create mocks; see `HandBrakeServiceTests` for the established factory-method pattern (`CreateMockRunner`, `CreateService`).
 - No test database setup needed — data-layer tests mock `AppDbContext` or use in-memory providers.
@@ -98,7 +101,7 @@ Everything that reads a disc — HandBrake scans (`BackgroundScanCoordinator`, u
 
 ## Project Overview
 
-This is a Blazor Server (.NET 10) web application for managing encoding workflows. The project uses **MudBlazor** as its UI component library and follows **Vertical Slice Architecture**.
+This is a Blazor Server (.NET 11) web application for managing encoding workflows. The project uses **MudBlazor** as its UI component library and follows **Vertical Slice Architecture**.
 
 ## Architecture: Vertical Slice
 
@@ -293,7 +296,7 @@ public partial class MyPage : ComponentBase
 - **Private fields**: Use underscore prefix (e.g., `_currentCount`, `_forecasts`).
 - **Nullable**: Nullable reference types are enabled project-wide.
 - **Implicit usings**: Enabled — no need to import common .NET namespaces.
-- **.NET version**: net10.0
+- **.NET version**: net11.0 (C# 15). Runtime async is on for every project. Prefer C# 15 unions for internal "one of several states" results (see `DiscMenuJobStatus`) and the .NET 11 `Process` helpers through `IProcessRunner`.
 
 ## Code Style (.editorconfig)
 
@@ -376,5 +379,5 @@ dotnet ef migrations add <MigrationName> `
 ### ### Version Management
 
 The project uses `CHANGELOG.md` to track versions and changes.
-- The current version is **0.0.3**.
+- The current version is **0.0.4** (set once, in `Directory.Build.props`).
 - Always update `CHANGELOG.md` when making changes to reflect the work performed in the current version.

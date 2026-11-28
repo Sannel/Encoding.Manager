@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.0.4] - 2026-11-28
+**.NET 11 upgrade (plan 010).** Servers and runners need a CPU at the x86-64-v2 level or newer (SSE4.2, POPCNT); .NET 11 will not start on older x64 CPUs. Container images are now based on Ubuntu 26.04.
+- Every project targets **.NET 11 / C# 15**. `global.json` pins SDK 11.0.100; `Directory.Build.props` holds the shared framework, nullable/implicit usings and version; `Directory.Packages.props` holds every package version (Central Package Management).
+- Packages updated to their .NET 11 releases: EF Core and Npgsql 11, Microsoft.Identity.Web 4.18, ModelContextProtocol 2.4, MudBlazor 9.14, SSH.NET 2026.0.1, SkiaSharp 4.158, LibVLCSharp 3.10.2. This clears the SSH.NET, SQLitePCLRaw and System.Security.Cryptography security advisories. References that are now part of the shared framework were removed.
+- Tests moved to **xUnit v3** on Microsoft.Testing.Platform (`dotnet test --project … --filter-class …`).
+- **Runtime async** is on for every project: async methods no longer compile to state machines (about 38% less allocation per suspended await in our measurement).
+- Containers: .NET 11 images (Ubuntu 26.04); the shared HandBrake build stage moved to Ubuntu 26.04; the server installs libbluray 1.4 (`libbluray3`). Our libbluray P/Invoke definitions were checked against 1.4.1: all struct layouts and function signatures are unchanged. CI takes the SDK from `global.json`.
+- `ProcessRunner` uses the new .NET 11 `Process` helpers: errors now say whether HandBrake exited with a code or was stopped by a signal, and cancelling an encode sends SIGINT first (10 s to stop cleanly) before killing the process tree.
+- Disc menu status is a C# 15 union (`DiscMenuJobStatus`), so every state is handled explicitly; MCP output is unchanged.
+- Blazor: stateful reconnect for circuits, and open circuits are asked to pause gracefully on shutdown (container updates). JS interop calls are guarded (new .NET 11 analyzers).
+- New anonymous `GET /health` endpoint (short-circuited) for nginx and container health checks.
+- The disc work queue uses source-generated logging.
+
 ## [0.0.3] - 2026-11-28
 **Breaking for runners:** runners no longer use Entra ID. After upgrading, add each runner on the new **Runner Keys** page, then give the runner its key (`Runner:ApiKey`) and remove its `AzureAd` settings and `Runner:Name`. Runners stop authenticating until they have a key.
 - Runner API keys (plan 009): runners authenticate with `Authorization: Bearer ser_…`, a server-issued key. Only its SHA-256 hash and a short prefix are stored (new `RunnerApiKeys` table; `AddRunnerApiKeys` migrations for SQLite and PostgreSQL).
