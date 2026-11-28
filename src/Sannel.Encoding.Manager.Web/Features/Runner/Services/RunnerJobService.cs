@@ -332,7 +332,7 @@ public class RunnerJobService : IRunnerJobService
 	private static async Task<Dictionary<string, PresetLocation>> BuildPresetMapAsync(
 		AppDbContext ctx, string tracksJson, CancellationToken ct)
 	{
-		var presetMap = new Dictionary<string, PresetLocation>(StringComparer.OrdinalIgnoreCase);
+		Dictionary<string, PresetLocation> presetMap = [with(StringComparer.OrdinalIgnoreCase)];
 
 		var tracks = JsonSerializer.Deserialize<List<EncodeTrackConfig>>(tracksJson);
 		if (tracks is null)
