@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.2] - 2026-11-28
+- Plan 009 (`docs/docs/plans/009 - Runner API Keys.md`): runners authenticate with server-issued API keys (Bearer header) managed on a new Runner Keys page, scoped to the runner endpoints only; Entra ID runner auth is removed.
+- Plan 010 (`docs/docs/plans/010 - .NET 11 Upgrade.md`): phased upgrade to .NET 11 / C# 15 with feature adoption, runtime async on.
+- When a runner claims a new job, any other job still `Encoding` or `CancelRequested` on that runner (abandoned after a runner crash or restart) is marked `Failed`, so it no longer shows as encoding forever.
+- Server container image published as `docker.io/holtsoftware/encode-manager:0.0.2` (and `latest`).
+- Runner container image `docker.io/holtsoftware/encode-manager-runner`: the runner Dockerfile now compiles HandBrakeCLI from source (the same stage as the server, so it is built once for both) and keeps encode work files in `/app/work`. It is built for linux/amd64 and linux/arm64 (the server stays amd64 only).
+- `scripts/container/build.ps1` (podman; `build.sh` removed) builds the server and/or runner (`-Target`) as multi-arch manifest lists tagged with the project version and `latest`, and can push them (`-Push`). It looks up the latest HandBrake release and builds with it when it is newer than the one in the existing image (`org.sannel.handbrake.version` label); `-IfHandBrakeUpdated` skips images that are already up to date. Non-native platforms (arm64 on x86) need QEMU (`qemu-user-binfmt`).
+
 ## [0.0.1] - 2026-06-04
 - Initial release of the Sannel Encoding Manager project.
 - Included standard documentation (README, LICENSE, CODE_OF_CONDUCT, SECURITY).
@@ -40,5 +48,8 @@
   - The Scan page scans through the same queue (it used to call HandBrake directly and could scan a disc twice alongside MCP) and shows "Queued — N disc(s) ahead" while it waits.
   - `DiscMenu:MaxConcurrentProbes` and `Interlace:MaxConcurrentProbes` were removed.
   - New `Sannel.Encoding.Manager.Web.Tests` test project.
-- Server container image: `src/Sannel.Encoding.Manager.Web/Dockerfile` now compiles HandBrakeCLI from a pinned source release (1.11.2, SHA-256 checked) and installs `libbluray-bdj` + OpenJDK 17 for BD-J menus, alongside libdvdnav, libbluray, libvlc and ffmpeg. The build checks that every tool is present. Scan output and menu screenshots go to `/app/data`. Build with podman via `scripts/container/build.ps1` (or `build.sh`); see docs/installation/container.md. The server image is now published for linux/amd64 only (no arm64); the runner image is unchanged.
+- Server container image: `src/Sannel.Encoding.Manager.Web/Dockerfile` now compiles HandBrakeCLI from a pinned source release (1.11.2, SHA-256 checked) and installs `libbluray-bdj` + OpenJDK 17 for BD-J menus, alongside libdvdnav, libbluray, libvlc and ffmpeg. The build checks that every tool is present. Scan output and menu screenshots go to `/app/data`. Build with podman via `scripts/container/build.ps1`; see docs/installation/container.md. The server image is now published for linux/amd64 only (no arm64); the runner image is unchanged.
+- Fixed the server container image serving no `/_framework/blazor.web.js` (404, so no interactive pages): the Dockerfile restores from the `.csproj` files alone, and the SDK only restores the Blazor framework assets when `.razor` files are present. The web project now sets `RequiresAspNetWebAssets`.
+- New `decrypt` subcommand for the web app: `decrypt <Section:Key> [...]` or `decrypt --all` prints decrypted values from `config/appsettings.json` using the key ring in `config/keys/` (e.g. `podman compose run --rm server decrypt AzureAd:ClientSecret`).
+- Container examples in `examples/`: `postgres/` (server + its own PostgreSQL) and `remote-postgres/` (an existing PostgreSQL server). Both mount local drives at the same paths (`/mnt/g`), `./server-data` for app data and `./config` for an `appsettings.json` overlay.
 - MCP metadata search to match the GUI: new `tvdb_search_series` (find a TheTVDB seriesId by name), `omdb_search_movies` (all OMDb matches for a title) and `omdb_get_movie` (details by IMDb id); `omdb_search_movie` is kept. Server instructions and the "Copy for AI" handoff mention them.

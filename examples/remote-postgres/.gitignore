@@ -1,0 +1,6 @@
+.env
+server-data/
+# config/ holds secrets (appsettings.json, keys/); only the example is committed.
+config/*
+!config/appsettings.example.json
+.directory

@@ -19,6 +19,8 @@ public interface IRunnerJobService
 	/// <summary>
 	/// Atomically claim the next "Queued" item for the given runner.
 	/// Returns a populated <see cref="ClaimedJobResponse"/> or null if nothing is queued.
+	/// When a job is claimed, any other job still "Encoding" or "CancelRequested" on this runner is marked "Failed"
+	/// (a runner works on one job at a time, so those were abandoned).
 	/// </summary>
 	Task<ClaimedJobResponse?> ClaimNextJobAsync(string runnerName, CancellationToken ct = default);
 

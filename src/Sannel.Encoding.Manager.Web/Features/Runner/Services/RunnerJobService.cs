@@ -120,6 +120,25 @@ public class RunnerJobService : IRunnerJobService
 			return null;
 		}
 
+		// A runner works on one job at a time, so any job still active under its name was abandoned
+		// (e.g. the runner crashed or restarted mid-encode). Fail those before starting the new one.
+		var abandoned = await ctx.EncodeQueueItems
+			.Where(i => i.RunnerName == runnerName
+				&& i.Id != nextItem.Id
+				&& (i.Status == "Encoding" || i.Status == "CancelRequested"))
+			.ToListAsync(ct)
+			.ConfigureAwait(false);
+		foreach (var item in abandoned)
+		{
+			_logger.LogWarning(
+				"Job {JobId} was still {Status} on runner {RunnerName} when it started job {NewJobId}; marking it Failed.",
+				item.Id, item.Status, runnerName, nextItem.Id);
+			item.Status = "Failed";
+			item.CompletedAt = now;
+			item.ProgressPercent = null;
+			item.CurrentTrackProgressPercent = null;
+		}
+
 		// Optimistic update: set status to Encoding
 		nextItem.Status = "Encoding";
 		nextItem.RunnerName = runnerName;
@@ -136,6 +155,11 @@ public class RunnerJobService : IRunnerJobService
 		}
 
 		await ctx.SaveChangesAsync(ct).ConfigureAwait(false);
+		foreach (var item in abandoned)
+		{
+			await NotifyQueueItemUpsertedAsync(item, ct).ConfigureAwait(false);
+		}
+
 		await NotifyQueueItemUpsertedAsync(nextItem, ct).ConfigureAwait(false);
 
 		// Build preset map from tracks

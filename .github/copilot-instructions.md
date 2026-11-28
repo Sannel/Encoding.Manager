@@ -20,7 +20,8 @@ dotnet run --project src/Sannel.Encoding.Manager.Web/Sannel.Encoding.Manager.Web
 # Run the encoding runner locally
 dotnet run --project src/Sannel.Encoding.Runner/Sannel.Encoding.Runner.csproj
 
-# Build the server container image (HandBrakeCLI + disc menu tools + ffmpeg) with podman
+# Build the server and runner container images with podman, using the latest HandBrake release
+# (-Target all|server|runner, -Push, -IfHandBrakeUpdated)
 pwsh scripts/container/build.ps1
 ```
 
@@ -61,6 +62,13 @@ dotnet run --project src/Sannel.Encoding.Runner -- configure
 ```
 
 Values prefixed with `enc:` in the config file are transparently decrypted at startup. This file should be in `.gitignore` (it may contain secrets).
+
+To read a value back, use the web app's `decrypt` subcommand. It uses the key ring in `config/keys/`, so run it as the user the server runs as:
+
+```pwsh
+dotnet run --project src/Sannel.Encoding.Manager.Web -- decrypt AzureAd:ClientSecret   # one value
+dotnet run --project src/Sannel.Encoding.Manager.Web -- decrypt --all                  # every encrypted value
+```
 
 ## Disc Work Queue
 
@@ -367,5 +375,5 @@ dotnet ef migrations add <MigrationName> `
 ### ### Version Management
 
 The project uses `CHANGELOG.md` to track versions and changes.
-- The current version is **0.0.1**.
+- The current version is **0.0.2**.
 - Always update `CHANGELOG.md` when making changes to reflect the work performed in the current version.

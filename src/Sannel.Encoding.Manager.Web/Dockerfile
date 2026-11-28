@@ -2,15 +2,16 @@
 # screenshots (libdvdnav, libbluray + BD-J/Java, libvlc), and detect interlacing (ffmpeg).
 #
 # Build from the repository root (podman or docker):
-#   podman build -f src/Sannel.Encoding.Manager.Web/Dockerfile -t sannel-encoding-manager .
-# or: pwsh scripts/container/build.ps1   (scripts/container/build.sh without PowerShell)
+#   podman build -f src/Sannel.Encoding.Manager.Web/Dockerfile -t holtsoftware/encode-manager .
+# or: pwsh scripts/container/build.ps1 -Target server
 
 ARG HANDBRAKE_VERSION=1.11.2
 ARG HANDBRAKE_SHA256=12b046350f2422dc28783ff94229aff4ba5fe5e683431e057355d36163b2593a
 
 # ---------------------------------------------------------------------------------------------------------------------
 # HandBrakeCLI, compiled from a pinned source release (distro packages lag behind HandBrake:MinimumVersion).
-# Same Ubuntu release as the aspnet:10.0 base so the shared libraries match.
+# Keep this stage identical to the one in src/Sannel.Encoding.Runner/Dockerfile so both images share the cached
+# layers (HandBrake is only built once). Same Ubuntu release as the .NET 10 base images so the shared libraries match.
 # ---------------------------------------------------------------------------------------------------------------------
 FROM docker.io/library/ubuntu:24.04 AS handbrake
 ARG HANDBRAKE_VERSION
@@ -74,6 +75,7 @@ RUN dotnet publish src/Sannel.Encoding.Manager.Web/Sannel.Encoding.Manager.Web.c
 # Runtime
 # ---------------------------------------------------------------------------------------------------------------------
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
+ARG HANDBRAKE_VERSION
 ARG DEBIAN_FRONTEND=noninteractive
 
 COPY --from=handbrake /out/runtime-packages.txt /tmp/handbrake-runtime-packages.txt
@@ -100,6 +102,9 @@ RUN HandBrakeCLI --version \
     && ldconfig -p | grep -q 'libvlc.so.5' \
     && ls /usr/share/java/libbluray-j2se-*.jar \
     && /usr/lib/jvm/bdj-java/bin/java -version
+
+# HandBrake version the image was built with (read by scripts/container/build.* to decide whether to rebuild).
+LABEL org.sannel.handbrake.version="${HANDBRAKE_VERSION}"
 
 # Everything the app writes goes under /app/data (mount a volume there; the default SQLite database is
 # /app/data/encoding.db). Media roots are mounted by the user, e.g. -v /srv/rips:/media:ro with

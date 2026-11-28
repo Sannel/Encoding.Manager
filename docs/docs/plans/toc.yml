@@ -14,3 +14,7 @@
   href: 007 - MCP Server for Encoding Setup.md
 - name: 008 - Interlace Detection
   href: 008 - Interlace Detection.md
+- name: 009 - Runner API Keys
+  href: 009 - Runner API Keys.md
+- name: 010 - .NET 11 Upgrade
+  href: 010 - .NET 11 Upgrade.md

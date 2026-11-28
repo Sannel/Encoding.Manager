@@ -54,6 +54,13 @@ if (args.Length > 0 && args[0].Equals("configure", StringComparison.OrdinalIgnor
 	return;
 }
 
+// 'decrypt <Section:Key>' prints decrypted values from config/appsettings.json.
+if (args.Length > 0 && args[0].Equals("decrypt", StringComparison.OrdinalIgnoreCase))
+{
+	Environment.ExitCode = DecryptCommand.Run(args[1..]);
+	return;
+}
+
 var builder = WebApplication.CreateBuilder(args);
 
 if (OperatingSystem.IsWindows())

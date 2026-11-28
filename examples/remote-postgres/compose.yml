@@ -1,0 +1,52 @@
+# Example: Sannel Encoding Manager server using an existing (remote) PostgreSQL server, with local media drives
+# mounted at the same paths.
+#
+#   cp .env.example .env      # then fill in the values
+#   podman compose up -d      # or: docker compose up -d
+#
+# The database and user must already exist on the PostgreSQL server; the app creates and migrates its tables on
+# startup. For example, on the database server:
+#   CREATE USER encoding_manager WITH PASSWORD '...';
+#   CREATE DATABASE encoding_manager OWNER encoding_manager;
+#
+# The server image (docker.io/holtsoftware/encode-manager) includes HandBrakeCLI, the disc menu tools
+# (libdvdnav, libbluray + BD-J/Java, libvlc) and ffmpeg. It is built for linux/amd64.
+
+services:
+  server:
+    image: docker.io/holtsoftware/encode-manager:latest
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      # Database: the remote PostgreSQL server.
+      Database__Provider: postgres
+      Database__ConnectionString: "Host=${DB_HOST:?Set DB_HOST in .env};Port=${DB_PORT:-5432};Database=${DB_NAME:-encoding_manager};Username=${DB_USER:-encoding_manager};Password=${DB_PASSWORD:?Set DB_PASSWORD in .env};SSL Mode=${DB_SSL_MODE:-Prefer}"
+
+      # Microsoft Entra ID (Azure AD) sign-in.
+      AzureAd__Instance: ${AZURE_AD_INSTANCE:-https://login.microsoftonline.com/}
+      AzureAd__Domain: ${AZURE_AD_DOMAIN:?Set AZURE_AD_DOMAIN in .env}
+      AzureAd__TenantId: ${AZURE_AD_TENANT_ID:?Set AZURE_AD_TENANT_ID in .env}
+      AzureAd__ClientId: ${AZURE_AD_CLIENT_ID:?Set AZURE_AD_CLIENT_ID in .env}
+      AzureAd__ClientSecret: ${AZURE_AD_CLIENT_SECRET:?Set AZURE_AD_CLIENT_SECRET in .env}
+
+      # Media roots shown in the Filesystem browser / MCP list_roots. Paths are inside the container and match the
+      # volume mounts below. Add or remove entries to match your drives.
+      Filesystem__Roots__0__Label: G
+      Filesystem__Roots__0__Path: /mnt/g
+      Filesystem__Roots__1__Label: Q
+      Filesystem__Roots__1__Path: /mnt/q
+
+      # Optional metadata lookups.
+      Tvdb__ApiKey: ${TVDB_API_KEY:-}
+      Omdb__ApiKey: ${OMDB_API_KEY:-}
+    volumes:
+      # Local drives, mounted at the same paths inside the container (add :ro to make them read-only).
+      - /mnt/g:/mnt/g
+      - /mnt/q:/mnt/q
+      # App data: HandBrake scan JSON (handbrake-scans/) and disc menu screenshots (disc-menus/).
+      - ./server-data:/app/data:Z
+      # Config overlay: put an appsettings.json here (see config/appsettings.example.json). It is loaded after the
+      # environment variables above, so its values win. "enc:" values from `podman compose run --rm server configure`
+      # are decrypted with the key ring the configure command writes to config/keys/.
+      - ./config:/app/config:Z
