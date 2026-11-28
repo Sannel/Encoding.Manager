@@ -9,6 +9,7 @@
 - Runners no longer use SignalR: status and progress go over HTTPS (`PUT api/runner/items/{id}/status`), and `/hubs/runner-status` is removed. Progress is sent only when it changes, at most every 2 seconds and one request at a time, so updates arrive in order. The browser's live queue updates (`/hubs/queue`) are unchanged.
 - The runner's HttpClients redact the `Authorization` header from logs. `configure` now asks for the server URL and the runner key (stored encrypted).
 - Runner configuration: `Runner:ServiceBaseUrl`, `Runner:ApiKey`, `Filesystem:Roots` (plus optional `Runner:PollIntervalSeconds` and `HandBrake:*`). `Runner:Name` and the `AzureAd` section are no longer used.
+- Runner image: HandBrake scan JSON goes to `/app/work/handbrake-scans` (was `/app/handbrake-scans`, not writable when the container runs as a non-root user).
 - `examples/runner/`: compose example for a runner (drives mounted at the same paths, `./config` for the encrypted key, `./runner-work` for temporary files).
 - Plan 010 (.NET 11 upgrade) now targets version 0.0.4.
 

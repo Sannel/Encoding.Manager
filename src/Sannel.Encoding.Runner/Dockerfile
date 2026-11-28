@@ -93,7 +93,10 @@ LABEL org.sannel.handbrake.version="${HANDBRAKE_VERSION}"
 # - /app/work:   temporary encode files (downloads, in-progress outputs) — can be large; put it on a big disk.
 # Media roots are mounted by the user, e.g. -v /mnt/g:/mnt/g with Filesystem__Roots__0__Label=G and
 # Filesystem__Roots__0__Path=/mnt/g (labels must match the server's).
+# Everything the runner writes goes under /app/work or /app/config, so it also works as a non-root user
+# (e.g. rootless podman with userns_mode: keep-id); /app itself belongs to root.
 ENV HandBrake__ExecutablePath=/usr/local/bin/HandBrakeCLI \
+    HandBrake__ScanOutputPath=/app/work/handbrake-scans \
     TMPDIR=/app/work
 
 WORKDIR /app
