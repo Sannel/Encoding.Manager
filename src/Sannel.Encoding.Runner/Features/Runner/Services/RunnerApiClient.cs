@@ -1,30 +1,26 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.Options;
 using Sannel.Encoding.Runner.Features.Runner.Dto;
 using Sannel.Encoding.Runner.Features.Runner.Options;
 
 namespace Sannel.Encoding.Runner.Features.Runner.Services;
 
-public class RunnerApiClient : IRunnerApiClient, IAsyncDisposable
+/// <summary>
+/// HTTPS client for the runner API. Authentication (the runner API key) is added by <see cref="RunnerApiKeyHandler"/>.
+/// </summary>
+public class RunnerApiClient : IRunnerApiClient
 {
-	private readonly HttpClient _http;
-	private readonly IRunnerAccessTokenProvider _tokenProvider;
-	private readonly ILogger<RunnerApiClient> _logger;
-	private readonly Uri _serviceBaseUri;
-	private readonly SemaphoreSlim _hubLock = new(1, 1);
-	private HubConnection? _hubConnection;
+	private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web);
 
-	public RunnerApiClient(
-		HttpClient http,
-		IOptions<RunnerOptions> options,
-		IRunnerAccessTokenProvider tokenProvider,
-		ILogger<RunnerApiClient> logger)
+	private readonly HttpClient _http;
+	private readonly ILogger<RunnerApiClient> _logger;
+
+	public RunnerApiClient(HttpClient http, IOptions<RunnerOptions> options, ILogger<RunnerApiClient> logger)
 	{
-		_http = http;
-		_tokenProvider = tokenProvider;
-		_logger = logger;
+		this._http = http;
+		this._logger = logger;
 
 		var serviceBaseUrl = options.Value.ServiceBaseUrl?.Trim();
 		if (string.IsNullOrWhiteSpace(serviceBaseUrl))
@@ -40,155 +36,54 @@ public class RunnerApiClient : IRunnerApiClient, IAsyncDisposable
 				$"Runner configuration value 'Runner:ServiceBaseUrl' is invalid: '{serviceBaseUrl}'. It must be an absolute http/https URL.");
 		}
 
-		_serviceBaseUri = new Uri(parsedBaseUri.ToString().TrimEnd('/') + "/");
-		_http.BaseAddress = _serviceBaseUri;
+		this._http.BaseAddress = new Uri(parsedBaseUri.ToString().TrimEnd('/') + "/");
 	}
 
-	public async Task SendHeartbeatAsync(string name, CancellationToken ct = default)
+	public async Task<RunnerIdentityResponse> GetIdentityAsync(CancellationToken ct = default)
 	{
-		var response = await _http.PostAsJsonAsync("api/runner/heartbeat", new { RunnerName = name }, ct);
-		await EnsureSuccessAsync(response, "heartbeat", ct);
+		var response = await this._http.GetAsync("api/runner/me", ct);
+		return await this.ReadJsonAsync<RunnerIdentityResponse>(response, "identity", ct)
+			?? throw new InvalidOperationException("Runner API 'identity' returned an empty response.");
 	}
 
-	public async Task<bool> IsEnabledAsync(string name, CancellationToken ct = default)
+	public async Task SendHeartbeatAsync(CancellationToken ct = default)
 	{
-		var responseMessage = await _http.GetAsync($"api/runner/{Uri.EscapeDataString(name)}/enabled", ct);
-		var response = await ReadJsonAsync<RunnerStatusResponse>(responseMessage, "is-enabled", ct);
+		var response = await this._http.PostAsync("api/runner/heartbeat", content: null, ct);
+		await this.EnsureSuccessAsync(response, "heartbeat", ct);
+	}
+
+	public async Task<bool> IsEnabledAsync(CancellationToken ct = default)
+	{
+		var responseMessage = await this._http.GetAsync("api/runner/enabled", ct);
+		var response = await this.ReadJsonAsync<RunnerStatusResponse>(responseMessage, "is-enabled", ct);
 		return response?.IsEnabled ?? false;
 	}
 
-	public async Task<ClaimedJobResponse?> ClaimNextJobAsync(string name, CancellationToken ct = default)
+	public async Task<ClaimedJobResponse?> ClaimNextJobAsync(CancellationToken ct = default)
 	{
-		var response = await _http.PostAsJsonAsync("api/runner/claim-next", new { RunnerName = name }, ct);
-
-		if (response.StatusCode == System.Net.HttpStatusCode.NoContent)
+		var response = await this._http.PostAsync("api/runner/claim-next", content: null, ct);
+		if (response.StatusCode == HttpStatusCode.NoContent)
 		{
 			return null;
 		}
 
-		return await ReadJsonAsync<ClaimedJobResponse>(response, "claim-next", ct);
+		return await this.ReadJsonAsync<ClaimedJobResponse>(response, "claim-next", ct);
 	}
 
-	public async Task<bool> IsCancelRequestedAsync(string name, Guid jobId, CancellationToken ct = default)
+	public async Task<bool> IsCancelRequestedAsync(Guid jobId, CancellationToken ct = default)
 	{
-		var responseMessage = await _http.GetAsync($"api/runner/{Uri.EscapeDataString(name)}/jobs/{jobId}/cancel-requested", ct);
-		var response = await ReadJsonAsync<CancelRequestResponse>(responseMessage, "is-cancel-requested", ct);
+		var responseMessage = await this._http.GetAsync($"api/runner/jobs/{jobId}/cancel-requested", ct);
+		var response = await this.ReadJsonAsync<CancelRequestResponse>(responseMessage, "is-cancel-requested", ct);
 		return response?.CancelRequested ?? false;
 	}
 
 	public async Task UpdateJobStatusAsync(Guid jobId, string status, int? progressPercent = null, int? currentTrackProgressPercent = null, string? error = null, string? encodingCommand = null, CancellationToken ct = default)
 	{
-		if (await TryUpdateJobStatusViaSignalRAsync(jobId, status, progressPercent, currentTrackProgressPercent, error, encodingCommand, ct))
-		{
-			return;
-		}
-
-		var response = await _http.PutAsJsonAsync(
+		var response = await this._http.PutAsJsonAsync(
 			$"api/runner/items/{jobId}/status",
 			new { Status = status, ProgressPercent = progressPercent, CurrentTrackProgressPercent = currentTrackProgressPercent, Error = error, EncodingCommand = encodingCommand },
 			ct);
-		await EnsureSuccessAsync(response, "update-status", ct);
-	}
-
-	private async Task<bool> TryUpdateJobStatusViaSignalRAsync(
-		Guid jobId,
-		string status,
-		int? progressPercent,
-		int? currentTrackProgressPercent,
-		string? error,
-		string? encodingCommand,
-		CancellationToken ct)
-	{
-		try
-		{
-			var hubConnection = await GetOrCreateHubConnectionAsync(ct);
-			await hubConnection.InvokeAsync("UpdateJobStatus", jobId, status, progressPercent, currentTrackProgressPercent, error, encodingCommand, ct);
-			return true;
-		}
-		catch (OperationCanceledException) when (ct.IsCancellationRequested)
-		{
-			throw;
-		}
-		catch (Exception ex)
-		{
-			_logger.LogWarning(
-				ex,
-				"SignalR status update failed for job {JobId}; falling back to HTTP.",
-				jobId);
-
-			await ResetHubConnectionAsync();
-			return false;
-		}
-	}
-
-	private async Task<HubConnection> GetOrCreateHubConnectionAsync(CancellationToken ct)
-	{
-		if (_hubConnection is { State: HubConnectionState.Connected or HubConnectionState.Connecting or HubConnectionState.Reconnecting })
-		{
-			return _hubConnection;
-		}
-
-		await _hubLock.WaitAsync(ct);
-		try
-		{
-			if (_hubConnection is { State: HubConnectionState.Connected or HubConnectionState.Connecting or HubConnectionState.Reconnecting })
-			{
-				return _hubConnection;
-			}
-
-			if (_hubConnection is not null)
-			{
-				await DisposeHubConnectionAsync(_hubConnection);
-			}
-
-			_hubConnection = new HubConnectionBuilder()
-				.WithUrl(new Uri(_serviceBaseUri, "hubs/runner-status"), options =>
-				{
-					options.AccessTokenProvider = async () => await _tokenProvider.GetAccessTokenAsync();
-				})
-				.WithAutomaticReconnect()
-				.Build();
-
-			await _hubConnection.StartAsync(ct);
-			return _hubConnection;
-		}
-		finally
-		{
-			_hubLock.Release();
-		}
-	}
-
-	private async Task ResetHubConnectionAsync()
-	{
-		await _hubLock.WaitAsync();
-		try
-		{
-			if (_hubConnection is null)
-			{
-				return;
-			}
-
-			await DisposeHubConnectionAsync(_hubConnection);
-			_hubConnection = null;
-		}
-		finally
-		{
-			_hubLock.Release();
-		}
-	}
-
-	private static async Task DisposeHubConnectionAsync(HubConnection hubConnection)
-	{
-		try
-		{
-			await hubConnection.StopAsync();
-		}
-		catch
-		{
-			// Ignore teardown failures; caller is already recovering.
-		}
-
-		await hubConnection.DisposeAsync();
+		await this.EnsureSuccessAsync(response, "update-status", ct);
 	}
 
 	private async Task EnsureSuccessAsync(HttpResponseMessage response, string operation, CancellationToken ct)
@@ -198,10 +93,18 @@ public class RunnerApiClient : IRunnerApiClient, IAsyncDisposable
 			return;
 		}
 
+		if (response.StatusCode == HttpStatusCode.Unauthorized)
+		{
+			throw new HttpRequestException(
+				$"Runner API request '{operation}' was rejected (401): the runner API key is missing, revoked or invalid. Set 'Runner:ApiKey' to the key from the server's Runner Keys page.",
+				inner: null,
+				HttpStatusCode.Unauthorized);
+		}
+
 		var body = await response.Content.ReadAsStringAsync(ct);
 		var snippet = BuildSnippet(body);
 
-		_logger.LogError(
+		this._logger.LogError(
 			"Runner API request failed during {Operation}. StatusCode={StatusCode}, ReasonPhrase={ReasonPhrase}, ContentType={ContentType}, BodySnippet={BodySnippet}",
 			operation,
 			(int)response.StatusCode,
@@ -210,12 +113,14 @@ public class RunnerApiClient : IRunnerApiClient, IAsyncDisposable
 			snippet);
 
 		throw new HttpRequestException(
-			$"Runner API request '{operation}' failed with status {(int)response.StatusCode} ({response.ReasonPhrase}). Body: {snippet}");
+			$"Runner API request '{operation}' failed with status {(int)response.StatusCode} ({response.ReasonPhrase}). Body: {snippet}",
+			inner: null,
+			response.StatusCode);
 	}
 
 	private async Task<T?> ReadJsonAsync<T>(HttpResponseMessage response, string operation, CancellationToken ct)
 	{
-		await EnsureSuccessAsync(response, operation, ct);
+		await this.EnsureSuccessAsync(response, operation, ct);
 
 		var body = await response.Content.ReadAsStringAsync(ct);
 		if (string.IsNullOrWhiteSpace(body))
@@ -233,12 +138,12 @@ public class RunnerApiClient : IRunnerApiClient, IAsyncDisposable
 
 		try
 		{
-			return JsonSerializer.Deserialize<T>(body, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+			return JsonSerializer.Deserialize<T>(body, _json);
 		}
 		catch (JsonException ex)
 		{
 			var snippet = BuildSnippet(body);
-			_logger.LogError(
+			this._logger.LogError(
 				ex,
 				"Runner API response was not valid JSON during {Operation}. ContentType={ContentType}, BodySnippet={BodySnippet}",
 				operation,
@@ -261,16 +166,5 @@ public class RunnerApiClient : IRunnerApiClient, IAsyncDisposable
 		return normalized.Length <= 300
 			? normalized
 			: normalized[..300] + "...";
-	}
-
-	public async ValueTask DisposeAsync()
-	{
-		if (_hubConnection is not null)
-		{
-			await DisposeHubConnectionAsync(_hubConnection);
-			_hubConnection = null;
-		}
-
-		_hubLock.Dispose();
 	}
 }

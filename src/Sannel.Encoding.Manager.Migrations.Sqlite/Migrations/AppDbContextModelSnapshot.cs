@@ -485,6 +485,47 @@ namespace Sannel.Encoding.Manager.Migrations.Sqlite.Migrations
                     b.ToTable("Runners");
                 });
 
+            modelBuilder.Entity("Sannel.Encoding.Manager.Web.Features.Runner.Entities.RunnerApiKey", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedAt")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(256)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("KeyHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("KeyPrefix")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LastUsedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("RunnerId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("KeyHash")
+                        .IsUnique();
+
+                    b.HasIndex("RunnerId")
+                        .IsUnique();
+
+                    b.ToTable("RunnerApiKeys");
+                });
+
             modelBuilder.Entity("Sannel.Encoding.Manager.Web.Features.Scan.Entities.DiscScanCache", b =>
                 {
                     b.Property<string>("InputPath")
@@ -639,6 +680,15 @@ namespace Sannel.Encoding.Manager.Migrations.Sqlite.Migrations
                     b.Navigation("ServerA");
 
                     b.Navigation("ServerB");
+                });
+
+            modelBuilder.Entity("Sannel.Encoding.Manager.Web.Features.Runner.Entities.RunnerApiKey", b =>
+                {
+                    b.HasOne("Sannel.Encoding.Manager.Web.Features.Runner.Entities.Runner", null)
+                        .WithOne()
+                        .HasForeignKey("Sannel.Encoding.Manager.Web.Features.Runner.Entities.RunnerApiKey", "RunnerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 #pragma warning restore 612, 618
         }

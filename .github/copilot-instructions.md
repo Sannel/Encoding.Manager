@@ -43,14 +43,15 @@ This is a multi-project .NET 10 solution (`Sannel.Encoding.Manager.slnx`):
 
 ## Authentication
 
-The web app uses **Microsoft Identity Web** (Azure AD / Entra ID) with two authentication schemes:
+The web app has three authentication schemes:
 
-- **OpenIdConnect + Cookie** (`AzureAd` config section) — for interactive Blazor UI users.
-- **`RunnerBearer`** JWT (`AzureAd` config section, `jwtBearerScheme: "RunnerBearer"`) — for the runner service calling `/api/` and `/hubs/` endpoints. Protected by the `"RunnerApi"` authorization policy.
+- **OpenIdConnect + Cookie** (Microsoft Identity Web, `AzureAd` config section) — for interactive Blazor UI users. This is the default scheme.
+- **`RunnerKey`** (`Features/Runner/Authentication/RunnerKeyAuthenticationHandler.cs`) — runner API keys sent as `Authorization: Bearer ser_…`, issued on the Runner Keys page (`Features/RunnerKeys`) and stored as SHA-256 hashes. Only the `"RunnerApi"` policy names this scheme, and it is applied only to `RunnerController` (`api/runner/*`) and `LogIngestionController` (`api/logs/ingest`). The principal carries `runner_id` / `runner_name` claims; use `AuthenticatedRunner.FromPrincipal(User)` for the runner's identity and never trust a runner name from the request.
+- **`McpApiKey`** — per-user MCP keys (`sem_…`) for `/mcp`, under the `"McpApi"` policy.
 
-All pages require authentication by default (fallback policy = `RequireAuthenticatedUser`). Use `[AllowAnonymous]` to opt out.
+All pages require authentication by default (fallback policy = `RequireAuthenticatedUser`, default scheme only). Use `[AllowAnonymous]` to opt out.
 
-The runner (`Sannel.Encoding.Runner`) acquires tokens via `AzureAd:TenantId`, `AzureAd:ClientId`, `AzureAd:ClientSecret`, and `AzureAd:Scope` config keys.
+The runner (`Sannel.Encoding.Runner`) authenticates with `Runner:ApiKey` (added as a Bearer header by `RunnerApiKeyHandler`, redacted from HttpClient logs) and talks to the server over HTTPS only — it does not use SignalR. It learns its name from `GET api/runner/me`.
 
 ## Encrypted Configuration
 
@@ -375,5 +376,5 @@ dotnet ef migrations add <MigrationName> `
 ### ### Version Management
 
 The project uses `CHANGELOG.md` to track versions and changes.
-- The current version is **0.0.2**.
+- The current version is **0.0.3**.
 - Always update `CHANGELOG.md` when making changes to reflect the work performed in the current version.

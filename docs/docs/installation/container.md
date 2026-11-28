@@ -85,21 +85,25 @@ podman run -d --name encoding-manager \
 
 ## Runner image
 
-`holtsoftware/encode-manager-runner` contains the runner and HandBrakeCLI (same build as the server). Configure it
-with environment variables or a mounted `config/appsettings.json` (`/app/config`):
+`holtsoftware/encode-manager-runner` contains the runner and HandBrakeCLI (same build as the server). Create the
+runner on the server's **Runner Keys** page first, then store the server URL and key with `configure` (encrypted in
+the mounted `/app/config`):
 
 ```bash
+mkdir -p runner-config
+podman run --rm -it -v ./runner-config:/app/config:Z \
+  docker.io/holtsoftware/encode-manager-runner:latest configure
+
 podman run -d --name encode-runner \
   -v /mnt/g:/mnt/g -v /mnt/q:/mnt/q \
   -v runner-work:/app/work \
   -v ./runner-config:/app/config:Z \
-  -e Runner__Name=runner-01 \
-  -e Runner__ServiceBaseUrl=https://encode.example.com \
-  -e AzureAd__TenantId=<tenant id> -e AzureAd__ClientId=<client id> -e AzureAd__ClientSecret=<secret> \
-  -e AzureAd__Scope=api://<server client id>/.default \
   -e Filesystem__Roots__0__Label=G -e Filesystem__Roots__0__Path=/mnt/g \
   docker.io/holtsoftware/encode-manager-runner:latest
 ```
+
+- The runner needs only `Runner:ServiceBaseUrl`, `Runner:ApiKey` and its `Filesystem:Roots`; its name comes from the
+  key. See the [runner guide](runner.md#configuration).
 
 - Mount the same media roots, with the same labels, as the server.
 - `/app/work` holds temporary encode files (downloads and in-progress outputs). Put it on a disk with plenty of space.

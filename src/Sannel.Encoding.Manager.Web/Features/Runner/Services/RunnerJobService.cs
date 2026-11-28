@@ -7,7 +7,6 @@ using Sannel.Encoding.Manager.Web.Features.Queue.Dto;
 using Sannel.Encoding.Manager.Web.Features.Queue.Hubs;
 using Sannel.Encoding.Manager.Web.Features.Queue.Services;
 using Sannel.Encoding.Manager.Web.Features.Runner.Dto;
-using RunnerEntity = Sannel.Encoding.Manager.Web.Features.Runner.Entities.Runner;
 
 namespace Sannel.Encoding.Manager.Web.Features.Runner.Services;
 
@@ -35,41 +34,54 @@ public class RunnerJobService : IRunnerJobService
 	}
 
 	/// <inheritdoc />
-	public async Task RegisterOrUpdateRunnerAsync(string name, CancellationToken ct = default)
+	public async Task HeartbeatAsync(Guid runnerId, CancellationToken ct = default)
 	{
 		await using var ctx = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
 
 		var runner = await ctx.Runners
-			.FirstOrDefaultAsync(r => r.Name == name, ct)
+			.FirstOrDefaultAsync(r => r.Id == runnerId, ct)
 			.ConfigureAwait(false);
 
-		if (runner is null)
-		{
-			ctx.Runners.Add(new RunnerEntity
-			{
-				Name = name,
-				LastSeenAt = DateTimeOffset.UtcNow
-			});
-		}
-		else
+		if (runner is not null)
 		{
 			runner.LastSeenAt = DateTimeOffset.UtcNow;
+			await ctx.SaveChangesAsync(ct).ConfigureAwait(false);
 		}
-
-		await ctx.SaveChangesAsync(ct).ConfigureAwait(false);
 	}
 
 	/// <inheritdoc />
-	public async Task<bool> IsEnabledAsync(string name, CancellationToken ct = default)
+	public async Task<bool> IsEnabledAsync(Guid runnerId, CancellationToken ct = default)
 	{
 		await using var ctx = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
 
 		var runner = await ctx.Runners
 			.AsNoTracking()
-			.FirstOrDefaultAsync(r => r.Name == name, ct)
+			.FirstOrDefaultAsync(r => r.Id == runnerId, ct)
 			.ConfigureAwait(false);
 
 		return runner?.IsEnabled ?? false;
+	}
+
+	/// <inheritdoc />
+	public async Task<JobOwnership> GetJobOwnershipAsync(Guid jobId, string runnerName, CancellationToken ct = default)
+	{
+		await using var ctx = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+
+		var owner = await ctx.EncodeQueueItems
+			.AsNoTracking()
+			.Where(i => i.Id == jobId)
+			.Select(i => new { i.RunnerName })
+			.FirstOrDefaultAsync(ct)
+			.ConfigureAwait(false);
+
+		if (owner is null)
+		{
+			return JobOwnership.NotFound;
+		}
+
+		return string.Equals(owner.RunnerName, runnerName, StringComparison.Ordinal)
+			? JobOwnership.Owned
+			: JobOwnership.OtherRunner;
 	}
 
 	/// <inheritdoc />
@@ -106,6 +118,16 @@ public class RunnerJobService : IRunnerJobService
 	public async Task<ClaimedJobResponse?> ClaimNextJobAsync(string runnerName, CancellationToken ct = default)
 	{
 		await using var ctx = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+
+		// A disabled (or deleted) runner never gets work, whatever it believes about itself.
+		var runnerEnabled = await ctx.Runners
+			.AsNoTracking()
+			.AnyAsync(r => r.Name == runnerName && r.IsEnabled, ct)
+			.ConfigureAwait(false);
+		if (!runnerEnabled)
+		{
+			return null;
+		}
 
 		// Atomic claim: update the first Queued item to Encoding in a single UPDATE ... WHERE
 		var now = DateTimeOffset.UtcNow;

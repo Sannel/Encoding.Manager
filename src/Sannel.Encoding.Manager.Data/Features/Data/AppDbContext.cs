@@ -10,6 +10,7 @@ using Sannel.Encoding.Manager.Web.Features.Scan.Entities;
 using Sannel.Encoding.Manager.Web.Features.Settings.Entities;
 using Sannel.Encoding.Manager.Web.Features.Tvdb.Entities;
 using RunnerEntity = Sannel.Encoding.Manager.Web.Features.Runner.Entities.Runner;
+using RunnerApiKey = Sannel.Encoding.Manager.Web.Features.Runner.Entities.RunnerApiKey;
 
 namespace Sannel.Encoding.Manager.Web.Features.Data;
 
@@ -38,6 +39,7 @@ public class AppDbContext : DbContext
 	public DbSet<TvdbSeriesCache> TvdbSeriesCache => this.Set<TvdbSeriesCache>();
 	public DbSet<TvdbEpisodeCache> TvdbEpisodeCache => this.Set<TvdbEpisodeCache>();
 	public DbSet<RunnerEntity> Runners => this.Set<RunnerEntity>();
+	public DbSet<RunnerApiKey> RunnerApiKeys => this.Set<RunnerApiKey>();
 	public DbSet<JellyfinServer> JellyfinServers => this.Set<JellyfinServer>();
 	public DbSet<JellyfinSyncProfile> JellyfinSyncProfiles => this.Set<JellyfinSyncProfile>();
 	public DbSet<JellyfinDestinationRoot> JellyfinDestinationRoots => this.Set<JellyfinDestinationRoot>();
@@ -80,6 +82,20 @@ public class AppDbContext : DbContext
 		{
 			entity.HasKey(e => e.Id);
 			entity.HasIndex(e => e.Name).IsUnique();
+		});
+
+		modelBuilder.Entity<RunnerApiKey>(entity =>
+		{
+			entity.HasKey(e => e.Id);
+			entity.HasIndex(e => e.RunnerId).IsUnique();
+			entity.HasIndex(e => e.KeyHash).IsUnique();
+			entity.Property(e => e.KeyHash).HasMaxLength(64);
+			entity.Property(e => e.KeyPrefix).HasMaxLength(16);
+			entity.Property(e => e.CreatedBy).HasMaxLength(256);
+			entity.HasOne<RunnerEntity>()
+				.WithOne()
+				.HasForeignKey<RunnerApiKey>(e => e.RunnerId)
+				.OnDelete(DeleteBehavior.Cascade);
 		});
 
 		modelBuilder.Entity<JellyfinServer>(entity =>

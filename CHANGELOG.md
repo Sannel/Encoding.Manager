@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.0.3] - 2026-11-28
+**Breaking for runners:** runners no longer use Entra ID. After upgrading, add each runner on the new **Runner Keys** page, then give the runner its key (`Runner:ApiKey`) and remove its `AzureAd` settings and `Runner:Name`. Runners stop authenticating until they have a key.
+- Runner API keys (plan 009): runners authenticate with `Authorization: Bearer ser_…`, a server-issued key. Only its SHA-256 hash and a short prefix are stored (new `RunnerApiKeys` table; `AddRunnerApiKeys` migrations for SQLite and PostgreSQL).
+- New **Runner Keys** page (`/runner-keys`): add a runner, see its key once with copyable setup (`configure`, `appsettings.json`, environment variables), rotate and revoke keys. Runners are created here; heartbeats no longer create runners.
+- A runner key works only on the runner endpoints (`api/runner/*`, `api/logs/ingest`) and is never evaluated on pages, other APIs, the UI hub or `/mcp`. The server takes the runner's identity from the key: runner names are gone from the routes and request bodies, a runner can only check, update or cancel-check its own jobs (403 otherwise), a disabled runner is never given work, and shipped logs are recorded under the key's runner. New `GET api/runner/me`.
+- Removed the Entra ID runner path: the server's `RunnerBearer` JWT scheme, the runner's MSAL token provider and its `Microsoft.Identity.Web` package. The Entra app registration no longer needs an exposed API for runners.
+- Runners no longer use SignalR: status and progress go over HTTPS (`PUT api/runner/items/{id}/status`), and `/hubs/runner-status` is removed. Progress is sent only when it changes, at most every 2 seconds and one request at a time, so updates arrive in order. The browser's live queue updates (`/hubs/queue`) are unchanged.
+- The runner's HttpClients redact the `Authorization` header from logs. `configure` now asks for the server URL and the runner key (stored encrypted).
+- Runner configuration: `Runner:ServiceBaseUrl`, `Runner:ApiKey`, `Filesystem:Roots` (plus optional `Runner:PollIntervalSeconds` and `HandBrake:*`). `Runner:Name` and the `AzureAd` section are no longer used.
+- Plan 010 (.NET 11 upgrade) now targets version 0.0.4.
+
 ## [0.0.2] - 2026-11-28
 - Plan 009 (`docs/docs/plans/009 - Runner API Keys.md`): runners authenticate with server-issued API keys (Bearer header) managed on a new Runner Keys page, scoped to the runner endpoints only; Entra ID runner auth is removed.
 - Plan 010 (`docs/docs/plans/010 - .NET 11 Upgrade.md`): phased upgrade to .NET 11 / C# 15 with feature adoption, runtime async on.

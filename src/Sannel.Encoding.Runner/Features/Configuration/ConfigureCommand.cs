@@ -32,12 +32,10 @@ public static class ConfigureCommand
 
 		var root = LoadOrCreate();
 
-		// ── Azure AD ──────────────────────────────────────────────────────────
-		Console.WriteLine("[Azure AD — OAuth2 Client Credentials]");
-		PromptPlaintext(root, "AzureAd:TenantId",     "  Tenant ID    ");
-		PromptPlaintext(root, "AzureAd:ClientId",      "  Client ID    ");
-		PromptSecret(root,    "AzureAd:ClientSecret",  "  Client Secret");
-		PromptPlaintext(root, "AzureAd:Scope",         "  Scope        ");
+		// ── Server connection ────────────────────────────────────────────────
+		Console.WriteLine("[Server — create the runner and its key on the server's Runner Keys page]");
+		PromptPlaintext(root, "Runner:ServiceBaseUrl", "  Server URL   ");
+		PromptSecret(root,    "Runner:ApiKey",         "  Runner key   ");
 		Console.WriteLine();
 
 		Save(root);

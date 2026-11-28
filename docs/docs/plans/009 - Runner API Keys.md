@@ -19,8 +19,8 @@ Authentication (runner-to-server authentication and runner credential management
 
 ## Goals
 
-- A runner authenticates with one setting: `Runner:ApiKey`, sent as `Authorization: Bearer <key>` on every HTTP request
-  and on the SignalR connection.
+- A runner authenticates with one setting: `Runner:ApiKey`, sent as `Authorization: Bearer <key>` on every HTTPS
+  request. The runner no longer uses SignalR (its only use was one-way status updates, which plain HTTPS does as well).
 - Keys are created, shown once, rotated and revoked on a new **Runner Keys** page; each key belongs to exactly one
   runner.
 - A runner key works **only** on the runner endpoints (below). It is rejected by every page, the MCP endpoint, all other
@@ -49,8 +49,8 @@ Authentication (runner-to-server authentication and runner credential management
 |---|---|
 | `Sannel.Encoding.Manager.Data` | New `RunnerApiKey` entity and `DbSet` |
 | `Sannel.Encoding.Manager.Migrations.Sqlite` / `.Postgres` | `AddRunnerApiKeys` migration in **both** providers |
-| `Sannel.Encoding.Manager.Web` | `RunnerKey` authentication scheme + handler, tightened `RunnerApi` policy, runner identity from claims in `RunnerController`, `RunnerStatusHub`, `LogIngestionController`; new Runner Keys page; removes the `RunnerBearer` scheme |
-| `Sannel.Encoding.Runner` | Sends the key as a Bearer header (HTTP and SignalR); removes `RunnerAccessTokenProvider`, MSAL / `Microsoft.Identity.Web`, the `AzureAd` config section; learns its name from the server; `configure` prompts for the key |
+| `Sannel.Encoding.Manager.Web` | `RunnerKey` authentication scheme + handler, tightened `RunnerApi` policy, runner identity from claims in `RunnerController` and `LogIngestionController`; new Runner Keys page; removes the `RunnerBearer` scheme and the `RunnerStatusHub` (`/hubs/runner-status`) |
+| `Sannel.Encoding.Runner` | Sends the key as a Bearer header on HTTPS; removes SignalR, `RunnerAccessTokenProvider`, MSAL / `Microsoft.Identity.Web`, the `AzureAd` config section; learns its name from the server; throttles progress updates; `configure` prompts for the key |
 | `tests/Sannel.Encoding.Manager.Web.Tests`, `tests/Sannel.Encoding.Runner.Tests` | Tests for the handler, scoping, identity checks and the runner client |
 | Docs, examples, container docs | Runner setup without Entra; Runner Keys page |
 
@@ -67,7 +67,7 @@ Everything a runner does today, and nothing else:
 | `PUT api/runner/items/{id}/status` | any item | only items whose `RunnerName` is the key's runner (else 403) |
 | `GET api/runner/me` | — | **new**: `{ name, isEnabled }` so the runner learns its name at startup |
 | `POST api/logs/ingest` (`LogIngestionController`) | body `Source` | `Source` set from the key (body value ignored) |
-| SignalR `/hubs/runner-status` → `UpdateJobStatus(jobId, …)` | any job | only the key's runner's jobs |
+| SignalR `/hubs/runner-status` → `UpdateJobStatus(jobId, …)` | any job | **removed**; progress goes through `PUT items/{id}/status` |
 
 Routes change because backwards compatibility is not kept: the runner name is no longer a parameter anywhere.
 
@@ -81,7 +81,7 @@ src/Sannel.Encoding.Manager.Web/Features/
 │   │   ├── RunnerKeyAuthenticationOptions.cs
 │   │   └── RunnerKeyDefaults.cs              # Scheme "RunnerKey", Policy "RunnerApi", KeyPrefix "ser_", claim names
 │   ├── Controllers/RunnerController.cs       # routes without {name}; identity from User; new GET me
-│   ├── Hubs/RunnerStatusHub.cs                # ownership check
+│   ├── (Hubs/RunnerStatusHub.cs removed)
 │   └── Services/RunnerJobService.cs           # methods take the authenticated runner (id + name)
 ├── RunnerKeys/                               # NEW feature slice (the new page)
 │   ├── Pages/RunnerKeysPage.razor(.cs)        # @page "/runner-keys"
@@ -97,7 +97,8 @@ src/Sannel.Encoding.Manager.Web/Features/
 src/Sannel.Encoding.Runner/Features/
 ├── Runner/Services/
 │   ├── RunnerApiKeyHandler.cs                  # replaces RunnerBearerTokenHandler
-│   ├── RunnerApiClient.cs                      # SignalR: Authorization header, no AccessTokenProvider
+│   ├── RunnerApiClient.cs                      # HTTPS only (SignalR removed)
+│   ├── ThrottledProgressSender.cs              # progress: changed values only, ≤ 1 per 2 s, one request at a time
 │   └── RunnerIdentity.cs                       # name fetched from GET api/runner/me
 │   (RunnerAccessTokenProvider.cs, IRunnerAccessTokenProvider.cs removed)
 ├── Runner/Options/RunnerOptions.cs             # ApiKey added; Name removed
@@ -155,7 +156,7 @@ See the endpoint table above. Response codes:
     claims, so nothing user-facing treats it as a user.
   - Logs failed attempts at Warning with the key prefix only (never the key).
 - **Policy `RunnerApi`**: `AddAuthenticationSchemes("RunnerKey")` + `RequireAuthenticatedUser()` +
-  `RequireClaim("runner_id")`. Applied to `RunnerController`, `LogIngestionController` and `RunnerStatusHub` (as today).
+  `RequireClaim("runner_id")`. Applied to `RunnerController` and `LogIngestionController`.
 - **Scoping ("only what runners need")**: the `RunnerKey` scheme is never the default scheme and is named only by the
   `RunnerApi` policy. Pages and other controllers use the fallback policy (default cookie/OIDC scheme) and the MCP
   endpoint uses `McpApi` (`McpApiKey` scheme), so a runner key is not even evaluated there. Integration tests assert
@@ -206,10 +207,15 @@ New page **Runner Keys** at `/runner-keys` (`RunnerKeysPage`), linked from the n
   startup logs a clear error ("Runner:ApiKey is missing, revoked or invalid — generate one on the Runner Keys page")
   and keeps retrying on the poll interval instead of crashing.
 - `RunnerApiKeyHandler` (DelegatingHandler) sets `Authorization: Bearer <key>` on both named `HttpClient`s (API and
-  remote log shipping).
-- SignalR (`RunnerApiClient.cs:145`): replace `options.AccessTokenProvider` with
-  `options.Headers["Authorization"] = "Bearer " + key`. The .NET client sends headers on WebSockets (non-browser), so
-  the key is not put in the query string.
+  remote log shipping), and both clients call `RedactLoggedHeaders(["Authorization"])` so HttpClient logging can never
+  capture the key, whatever the log level.
+- **SignalR removed.** The runner only used it to send status one way (cancel checks and claims were already HTTP), so
+  status and progress go through `PUT api/runner/items/{id}/status`. `ThrottledProgressSender` keeps the request rate
+  low: HandBrake reports progress many times a second, but a value is sent only when it changed, at most every 2 s,
+  and never with a request still in flight (so updates arrive in order). Terminal statuses are sent directly.
+  `Microsoft.AspNetCore.SignalR.Client` is removed from the runner and `/hubs/runner-status` from the server.
+- Recommend storing `Runner:ApiKey` encrypted with `configure` (or a podman secret) rather than a plain environment
+  variable, which `podman inspect` shows; the Runner Keys page lists `configure` first.
 - `configure`: prompt `Runner:ServiceBaseUrl` and `Runner:ApiKey` (encrypted `enc:`); drop the four `AzureAd` prompts.
 - Remove `RunnerAccessTokenProvider`, `IRunnerAccessTokenProvider`, `RunnerBearerTokenHandler` and the
   `Microsoft.Identity.Web` package reference from the runner.
@@ -249,7 +255,7 @@ sequenceDiagram
 ```mermaid
 flowchart TD
     R["Request with Bearer ser_…"] --> E{"Endpoint policy"}
-    E -->|"RunnerApi: api/runner/*, api/logs/ingest, /hubs/runner-status"| H["RunnerKey handler"]
+    E -->|"RunnerApi: api/runner/*, api/logs/ingest"| H["RunnerKey handler"]
     E -->|"Fallback (pages, other API controllers, /hubs/queue)"| C["Cookie / OIDC only"] --> X1["401 / sign-in redirect"]
     E -->|"McpApi (/mcp)"| M["McpApiKey handler: needs sem_ prefix"] --> X2["401"]
     H --> V{"Key valid?"}
@@ -289,16 +295,16 @@ erDiagram
    rotate it (old key rejected immediately) and revoke it (runner row and history kept).
 2. Only the SHA-256 hash and prefix are stored; the raw key is never logged, stored or shown again.
 3. A runner configured with only `Runner:ServiceBaseUrl` and `Runner:ApiKey` (no `AzureAd` settings) heartbeats, claims,
-   encodes, reports progress over SignalR, ships logs and finishes a job end to end.
+   encodes, reports progress over HTTPS, ships logs and finishes a job end to end.
 4. The runner's name in the UI, logs (`Source`) and queue items comes from the key; the runner config has no `Name`.
-5. A valid runner key returns 401 on every UI page, `/mcp`, `api/filesystem/*`, `api/jellyfin/*` and `/hubs/queue`
-   (covered by integration tests per route group).
+5. A valid runner key gets no access on any UI page, `api/filesystem/*`, `api/jellyfin/*` or `/hubs/queue` (user
+   sign-in challenge, 302) or on `/mcp` (401) — covered by integration tests against the real app per route group.
 6. A runner key cannot update, cancel-check or report status for another runner's job (403), and `claim-next` only
    assigns jobs to the key's runner.
 7. Requests with no key, a malformed key, an MCP `sem_` key, an Entra JWT, or a revoked key get 401 with
    `WWW-Authenticate: Bearer realm="runner"`; failures are logged with the key prefix only.
-8. The key is never sent in a URL: the SignalR connection uses the `Authorization` header and the server ignores
-   `access_token` query values.
+8. The key is never sent in a URL (the server reads it only from the `Authorization` header) and is redacted from
+   the runner's HttpClient logs.
 9. The `RunnerBearer` scheme, `RunnerAccessTokenProvider`, MSAL usage and the runner's `Microsoft.Identity.Web` package
    are removed; the solution builds and all tests pass.
 10. `AddRunnerApiKeys` migrations exist for SQLite and PostgreSQL and apply cleanly to an existing database.

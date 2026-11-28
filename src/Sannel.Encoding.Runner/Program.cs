@@ -59,21 +59,24 @@ builder.Services.AddSingleton<IHandBrakeService, HandBrakeService>();
 
 // Runner services
 builder.Services.AddSingleton<PathNormalizer>();
-builder.Services.AddSingleton<IRunnerAccessTokenProvider, RunnerAccessTokenProvider>();
-builder.Services.AddTransient<RunnerBearerTokenHandler>();
+// Every request to the server carries the runner API key (Authorization: Bearer ser_…). The header is redacted from
+// HttpClient logging so the key never reaches a log, whatever the log level.
+builder.Services.AddTransient<RunnerApiKeyHandler>();
 builder.Services.AddHttpClient<IRunnerApiClient, RunnerApiClient>()
-	.AddHttpMessageHandler<RunnerBearerTokenHandler>();
+	.AddHttpMessageHandler<RunnerApiKeyHandler>()
+	.RedactLoggedHeaders(["Authorization"]);
 builder.Services.AddHttpClient(nameof(IRunnerApiClient), (sp, client) =>
 {
 	var runnerOpts = sp.GetRequiredService<IOptions<RunnerOptions>>().Value;
 	var baseUrl = runnerOpts.ServiceBaseUrl?.Trim().TrimEnd('/') + "/";
 	client.BaseAddress = new Uri(baseUrl);
-}).AddHttpMessageHandler<RunnerBearerTokenHandler>();
+}).AddHttpMessageHandler<RunnerApiKeyHandler>()
+	.RedactLoggedHeaders(["Authorization"]);
 
-// Remote log shipping to server
-var runnerName = builder.Configuration.GetSection("Runner")["Name"] ?? "runner-01";
+// Remote log shipping to server. The server records entries under the runner the key belongs to, so the source sent
+// here is only a placeholder.
 builder.Services.AddSingleton<ILoggerProvider>(sp =>
-	new RemoteLoggerProvider(sp.GetRequiredService<IHttpClientFactory>(), runnerName));
+	new RemoteLoggerProvider(sp.GetRequiredService<IHttpClientFactory>(), "runner"));
 
 // Worker
 builder.Services.AddHostedService<EncodingWorkerService>();

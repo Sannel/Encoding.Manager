@@ -21,6 +21,7 @@ public class EncodingWorkerService : BackgroundService
 	private readonly IHttpClientFactory _httpClientFactory;
 	private readonly ILogger<EncodingWorkerService> _logger;
 	private static readonly TimeSpan CancelPollInterval = TimeSpan.FromSeconds(2);
+	private static readonly TimeSpan ProgressInterval = TimeSpan.FromSeconds(2);
 
 	public EncodingWorkerService(
 		IRunnerApiClient api,
@@ -42,23 +43,31 @@ public class EncodingWorkerService : BackgroundService
 
 	protected override async Task ExecuteAsync(CancellationToken stoppingToken)
 	{
-		_logger.LogInformation("Encoding worker '{Name}' starting.", _runnerOptions.Name);
+		_logger.LogInformation("Encoding worker starting; connecting to {ServiceBaseUrl}.", _runnerOptions.ServiceBaseUrl);
+
+		var runnerName = await ResolveRunnerNameAsync(stoppingToken);
+		if (runnerName is null)
+		{
+			return;
+		}
+
+		_logger.LogInformation("Encoding worker '{Name}' started.", runnerName);
 
 		while (!stoppingToken.IsCancellationRequested)
 		{
 			try
 			{
-				await _api.SendHeartbeatAsync(_runnerOptions.Name, stoppingToken);
+				await _api.SendHeartbeatAsync(stoppingToken);
 
-				var enabled = await _api.IsEnabledAsync(_runnerOptions.Name, stoppingToken);
+				var enabled = await _api.IsEnabledAsync(stoppingToken);
 				if (!enabled)
 				{
-					_logger.LogInformation("Runner '{Name}' is disabled, sleeping.", _runnerOptions.Name);
+					_logger.LogInformation("Runner '{Name}' is disabled, sleeping.", runnerName);
 					await DelayForPollIntervalAsync(stoppingToken);
 					continue;
 				}
 
-				var job = await _api.ClaimNextJobAsync(_runnerOptions.Name, stoppingToken);
+				var job = await _api.ClaimNextJobAsync(stoppingToken);
 				if (job is null)
 				{
 					_logger.LogDebug("No jobs available, sleeping.");
@@ -80,7 +89,50 @@ public class EncodingWorkerService : BackgroundService
 			}
 		}
 
-		_logger.LogInformation("Encoding worker '{Name}' stopping.", _runnerOptions.Name);
+		_logger.LogInformation("Encoding worker '{Name}' stopping.", runnerName);
+	}
+
+	/// <summary>
+	/// Asks the server who this runner's API key belongs to, retrying on the poll interval until it works (e.g. while
+	/// the key is still being set up). Returns null only when stopping.
+	/// </summary>
+	private async Task<string?> ResolveRunnerNameAsync(CancellationToken stoppingToken)
+	{
+		while (!stoppingToken.IsCancellationRequested)
+		{
+			if (string.IsNullOrWhiteSpace(_runnerOptions.ApiKey))
+			{
+				_logger.LogError(
+					"'Runner:ApiKey' is not set. Add a runner on the server's Runner Keys page and set its key (run 'configure' to store it encrypted).");
+			}
+			else
+			{
+				try
+				{
+					var identity = await _api.GetIdentityAsync(stoppingToken);
+					return identity.Name;
+				}
+				catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+				{
+					return null;
+				}
+				catch (Exception ex)
+				{
+					_logger.LogError("Could not identify this runner with the server: {Message}", ex.Message);
+				}
+			}
+
+			try
+			{
+				await DelayForPollIntervalAsync(stoppingToken);
+			}
+			catch (OperationCanceledException)
+			{
+				return null;
+			}
+		}
+
+		return null;
 	}
 
 	private async Task DelayForPollIntervalAsync(CancellationToken ct)
@@ -296,12 +348,19 @@ public class EncodingWorkerService : BackgroundService
 					var trackCount = tracks.Count;
 					var capturedAngleIndex = angleIndex;
 					var capturedAngleCount = angleCount;
+					// HandBrake reports progress many times a second; send it at most every couple of seconds, one
+					// request at a time, so updates arrive in order.
+					var progressSender = new ThrottledProgressSender(
+						(overall, current) => _api.UpdateJobStatusAsync(job.JobId, "Encoding", overall, current, ct: ct),
+						ProgressInterval,
+						TimeProvider.System,
+						_logger);
 					var progress = new Progress<ProgressInfo>(p =>
 					{
 						var angleProgress = (capturedAngleIndex + p.Percent / 100.0) / capturedAngleCount;
 						var overallPercent = (int)(((trackIndex + angleProgress) / trackCount) * 100);
 						var currentTrackPercent = (int)Math.Clamp(Math.Round(p.Percent), 0, 100);
-						_ = _api.UpdateJobStatusAsync(job.JobId, "Encoding", overallPercent, currentTrackPercent, ct: ct);
+						progressSender.Report(overallPercent, currentTrackPercent);
 					});
 
 					using var encodeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -312,7 +371,7 @@ public class EncodingWorkerService : BackgroundService
 						var encodeResult = await _handBrake.EncodeAsync(handBrakeJob, progress, encodeCts.Token);
 						if (!encodeResult.IsSuccess)
 						{
-							if (await _api.IsCancelRequestedAsync(_runnerOptions.Name, job.JobId, ct))
+							if (await _api.IsCancelRequestedAsync(job.JobId, ct))
 							{
 								await _api.UpdateJobStatusAsync(job.JobId, "Canceled", error: "Encoding canceled by request.", ct: ct);
 								_logger.LogInformation("Job {JobId} canceled during encode.", job.JobId);
@@ -336,7 +395,7 @@ public class EncodingWorkerService : BackgroundService
 
 						if (isJellyfinUploadJob)
 						{
-							if (await _api.IsCancelRequestedAsync(_runnerOptions.Name, job.JobId, ct))
+							if (await _api.IsCancelRequestedAsync(job.JobId, ct))
 							{
 								await _api.UpdateJobStatusAsync(job.JobId, "Canceled", error: "Encoding canceled by request.", ct: ct);
 								_logger.LogInformation("Job {JobId} canceled before Jellyfin upload.", job.JobId);
@@ -387,7 +446,7 @@ public class EncodingWorkerService : BackgroundService
 		{
 			try
 			{
-				var cancelRequested = await _api.IsCancelRequestedAsync(_runnerOptions.Name, jobId, ct);
+				var cancelRequested = await _api.IsCancelRequestedAsync(jobId, ct);
 				if (cancelRequested)
 				{
 					encodeCts.Cancel();

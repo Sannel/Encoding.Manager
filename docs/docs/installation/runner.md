@@ -11,6 +11,36 @@ This guide covers installing the **Encoding Manager Runner** — the background 
 
 ---
 
+## Configuration
+
+Every runner needs a key from the server:
+
+1. On the server, open **Runner Keys** (`/runner-keys`) and click **Add Runner**. Copy the key; it is shown once.
+2. Give the runner the server URL and the key. The easiest way is the setup wizard, which stores the key encrypted in
+   `config/appsettings.json` next to the runner:
+
+   ```bash
+   Sannel.Encoding.Runner configure          # installed runner (Windows or Linux)
+   podman compose run --rm runner configure  # container (mount /app/config)
+   ```
+
+| Setting | Required | Description |
+|---|---|---|
+| `Runner:ServiceBaseUrl` | Yes | The server's address, e.g. `https://encode.example.com` (use HTTPS) |
+| `Runner:ApiKey` | Yes | The runner's key (`ser_…`) from the Runner Keys page. The key also identifies the runner; its name comes from the server |
+| `Filesystem:Roots` | Yes | `[{ "Label": "G", "Path": "/mnt/g" }]` — where this runner reaches each media root. Labels must match the server's |
+| `Runner:PollIntervalSeconds` | No | How often an idle runner asks for work (default 60) |
+| `HandBrake:ExecutablePath` | No | HandBrakeCLI path (default: auto-detect; the container image sets it) |
+
+The runner talks to the server over HTTPS only, sending the key as `Authorization: Bearer`. It is never put in a URL
+and is redacted from the runner's HTTP logs. Prefer `configure` (encrypted) or a podman secret over a plain
+environment variable, which anyone who can inspect the container or process can read.
+
+To replace a lost or leaked key, use **Rotate** on the Runner Keys page (the old key stops working immediately) and
+run `configure` again on the runner.
+
+---
+
 ## Install Script (Windows)
 
 ### Prerequisites
@@ -18,7 +48,7 @@ This guide covers installing the **Encoding Manager Runner** — the background 
 - Windows 10/11 or Windows Server 2019+
 - PowerShell 5.1+ (built-in) or PowerShell 7+
 - Administrator privileges
-- [HandBrakeCLI](https://handbrake.fr/downloads2.php) installed and accessible in PATH (or configured via `HandBrake:CliPath`)
+- [HandBrakeCLI](https://handbrake.fr/downloads2.php) installed and accessible in PATH (or configured via `HandBrake:ExecutablePath`)
 
 ### Install / Update
 
@@ -112,53 +142,47 @@ This stops and disables the service, removes the systemd unit file, and (after c
 
 ## Docker
 
-The runner is available as a multi-architecture Docker image supporting `linux/amd64` and `linux/arm64`.
+The runner image includes HandBrakeCLI (compiled from source) and is published for `linux/amd64` and `linux/arm64`.
 
 ### Image
 
 ```
-ghcr.io/sannel/encoding-manager-runner:<tag>
+docker.io/holtsoftware/encode-manager-runner:<tag>      # latest, or a version such as 0.0.3
 ```
-
-| Tag | Description |
-|---|---|
-| `latest` | Latest stable release |
-| `x.y.z` | Specific version (e.g., `1.0.0`) |
-| `rc` | Latest release candidate |
-| `develop` | Latest preview build |
 
 ### Quick Start
 
 ```bash
-docker run -d \
-  --name encoding-manager-runner \
-  -v /path/to/media:/media \
-  -v encoding-runner-scratch:/scratch \
-  -e Runner__ServerUrl="http://encoding-manager-server:8080" \
-  -e Runner__Name="runner-01" \
-  ghcr.io/sannel/encoding-manager-runner:latest
+mkdir -p runner-config
+podman run --rm -it -v ./runner-config:/app/config:Z \
+  docker.io/holtsoftware/encode-manager-runner:latest configure     # enter the server URL and the runner key
+
+podman run -d --name encode-runner \
+  -v /mnt/g:/mnt/g -v /mnt/q:/mnt/q \
+  -v ./runner-config:/app/config:Z \
+  -v runner-work:/app/work \
+  -e Filesystem__Roots__0__Label=G -e Filesystem__Roots__0__Path=/mnt/g \
+  -e Filesystem__Roots__1__Label=Q -e Filesystem__Roots__1__Path=/mnt/q \
+  docker.io/holtsoftware/encode-manager-runner:latest
 ```
 
 ### Environment Variables
 
 | Variable | Description | Example |
 |---|---|---|
-| `Runner__ServerUrl` | URL of the Encoding Manager Server | `http://server:8080` |
-| `Runner__Name` | Display name for this runner | `runner-01` |
-| `Runner__PollIntervalSeconds` | How often to check for new jobs | `30` |
-| `HandBrake__CliPath` | Path to HandBrakeCLI binary | `/usr/bin/HandBrakeCLI` |
-| `Filesystem__ScratchPath` | Temporary working directory | `/scratch` |
-| `AzureAd__Instance` | Microsoft Entra instance URL | `https://login.microsoftonline.com/` |
-| `AzureAd__TenantId` | Entra tenant ID | `your-tenant-id` |
-| `AzureAd__ClientId` | Entra client (application) ID | `your-client-id` |
-| `AzureAd__ClientSecret` | Entra client secret | `your-client-secret` |
+| `Runner__ServiceBaseUrl` | The server's address | `https://encode.example.com` |
+| `Runner__ApiKey` | Runner key (prefer `configure` / `config/appsettings.json`) | `ser_…` |
+| `Runner__PollIntervalSeconds` | How often an idle runner checks for work | `60` |
+| `Filesystem__Roots__N__Label` / `__Path` | Media roots (labels match the server's) | `G` / `/mnt/g` |
+| `HandBrake__ExecutablePath` | Set by the image | `/usr/local/bin/HandBrakeCLI` |
 
 ### Volumes
 
 | Mount Point | Purpose |
 |---|---|
-| `/media` | Shared media library (source files and encoded output) |
-| `/scratch` | Temporary working directory for active encoding jobs |
+| Media roots (e.g. `/mnt/g`) | Source files and encoded output, at the paths in `Filesystem:Roots` |
+| `/app/config` | `appsettings.json` written by `configure` (encrypted key) and its key ring (`keys/`) |
+| `/app/work` | Temporary encode files (downloads, in-progress outputs) — put it on a disk with plenty of space |
 
 ### Docker Compose
 

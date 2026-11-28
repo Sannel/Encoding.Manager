@@ -32,8 +32,9 @@ using Sannel.Encoding.Manager.Web.Features.Scan.Services;
 using Sannel.Encoding.Manager.Web.Features.Queue.Entities;
 using Sannel.Encoding.Manager.Web.Features.Queue.Hubs;
 using Sannel.Encoding.Manager.Web.Features.Queue.Services;
-using Sannel.Encoding.Manager.Web.Features.Runner.Hubs;
+using Sannel.Encoding.Manager.Web.Features.Runner.Authentication;
 using Sannel.Encoding.Manager.Web.Features.Runner.Services;
+using Sannel.Encoding.Manager.Web.Features.RunnerKeys.Services;
 using Sannel.Encoding.Manager.Web.Features.Runners.Services;
 using Sannel.Encoding.Manager.Web.Features.Settings.Services;
 using Sannel.Encoding.Manager.Web.Features.Tvdb.Options;
@@ -98,9 +99,10 @@ builder.Services.AddAuthentication(OpenIdConnectDefaults.AuthenticationScheme)
     .EnableTokenAcquisitionToCallDownstreamApi()
     .AddInMemoryTokenCaches();
 
-// Bearer token auth for runner API
+// Runner API keys (Authorization: Bearer ser_…), issued on the Runner Keys page. The scheme is only named by the
+// RunnerApi policy, so a runner key is never evaluated on pages, MCP or any other endpoint.
 builder.Services.AddAuthentication()
-    .AddMicrosoftIdentityWebApi(builder.Configuration.GetSection("AzureAd"), jwtBearerScheme: "RunnerBearer");
+    .AddScheme<RunnerKeyAuthenticationOptions, RunnerKeyAuthenticationHandler>(RunnerKeyDefaults.Scheme, _ => { });
 
 // Per-user API keys for the MCP endpoint
 builder.Services.AddAuthentication()
@@ -113,9 +115,10 @@ builder.Services.AddAuthorization(options =>
         .RequireAuthenticatedUser()
         .Build();
 
-    options.AddPolicy("RunnerApi", policy =>
-        policy.AddAuthenticationSchemes("RunnerBearer")
-              .RequireAuthenticatedUser());
+    options.AddPolicy(RunnerKeyDefaults.Policy, policy =>
+        policy.AddAuthenticationSchemes(RunnerKeyDefaults.Scheme)
+              .RequireAuthenticatedUser()
+              .RequireClaim(RunnerKeyDefaults.RunnerIdClaim));
 
     options.AddPolicy(ApiKeyDefaults.Policy, policy =>
         policy.AddAuthenticationSchemes(ApiKeyDefaults.Scheme)
@@ -245,6 +248,9 @@ builder.Services.AddScoped<IRunnerJobService, RunnerJobService>();
 
 // Runner management (web UI)
 builder.Services.AddScoped<IRunnerManagementService, RunnerManagementService>();
+
+// Runner API keys (Runner Keys page + RunnerKey authentication)
+builder.Services.AddScoped<IRunnerKeyService, RunnerKeyService>();
 
 // TheTVDB integration
 builder.Services.Configure<TvdbOptions>(builder.Configuration.GetSection("Tvdb"));
@@ -383,7 +389,6 @@ app.MapStaticAssets();
 app.MapRazorPages(); // Microsoft Identity login/logout endpoints
 app.MapControllers(); // API controllers
 app.MapHub<QueueHub>("/hubs/queue");
-app.MapHub<RunnerStatusHub>("/hubs/runner-status");
 if (mcpOptions.Enabled)
 {
     app.MapMcp("/mcp").RequireAuthorization(ApiKeyDefaults.Policy);

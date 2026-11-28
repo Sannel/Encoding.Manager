@@ -4,12 +4,14 @@ using Microsoft.EntityFrameworkCore;
 using Sannel.Encoding.Manager.Web.Features.Data;
 using Sannel.Encoding.Manager.Web.Features.Logging.Dto;
 using Sannel.Encoding.Manager.Web.Features.Logging.Entities;
+using Sannel.Encoding.Manager.Web.Features.Runner.Authentication;
 
 namespace Sannel.Encoding.Manager.Web.Features.Logging.Controllers;
 
+/// <summary>Receives log entries shipped by runners. The entries' source is the authenticated runner's name.</summary>
 [ApiController]
 [Route("api/logs")]
-[Authorize(Policy = "RunnerApi")]
+[Authorize(Policy = RunnerKeyDefaults.Policy)]
 public class LogIngestionController : ControllerBase
 {
 	private readonly IDbContextFactory<AppDbContext> _contextFactory;
@@ -26,9 +28,11 @@ public class LogIngestionController : ControllerBase
 			return this.BadRequest("No log entries provided.");
 		}
 
-		if (string.IsNullOrWhiteSpace(request.Source))
+		// The source is the runner the key belongs to; whatever the request says is ignored.
+		var source = AuthenticatedRunner.FromPrincipal(this.User)?.Name;
+		if (source is null)
 		{
-			return this.BadRequest("Source is required.");
+			return this.Forbid();
 		}
 
 		const int maxBatchSize = 1000;
@@ -44,14 +48,14 @@ public class LogIngestionController : ControllerBase
 			Category = e.Category,
 			Message = e.Message,
 			Exception = e.Exception,
-			Source = request.Source,
+			Source = source,
 		});
 
 		await using var context = await this._contextFactory.CreateDbContextAsync();
 		context.LogEntries.AddRange(entities);
 		await context.SaveChangesAsync();
 
-		this._logger.LogDebug("Ingested {Count} log entries from {Source}.", request.Entries.Count, request.Source);
+		this._logger.LogDebug("Ingested {Count} log entries from {Source}.", request.Entries.Count, source);
 
 		return this.Ok(new { Ingested = request.Entries.Count });
 	}

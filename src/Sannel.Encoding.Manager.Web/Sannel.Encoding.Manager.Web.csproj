@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
     <UserSecretsId>f85127b5-8e59-457c-955a-695b62adc27f</UserSecretsId>
-    <Version>0.0.2</Version>
+    <Version>0.0.3</Version>
     <!-- The SDK only restores the Blazor framework assets (blazor.web.js) when .razor files exist at restore time.
          The Dockerfile restores from the .csproj files alone, so request them explicitly. -->
     <RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>

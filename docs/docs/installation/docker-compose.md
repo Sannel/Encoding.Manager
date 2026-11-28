@@ -51,20 +51,16 @@ services:
         condition: service_healthy
 
   runner:
-    image: ghcr.io/sannel/encoding-manager-runner:latest
+    image: docker.io/holtsoftware/encode-manager-runner:latest
     restart: unless-stopped
     environment:
-      Runner__ServerUrl: http://server:8080
-      Runner__Name: runner-01
-      HandBrake__CliPath: /usr/bin/HandBrakeCLI
-      Filesystem__ScratchPath: /scratch
-      AzureAd__Instance: ${AZURE_AD_INSTANCE:-https://login.microsoftonline.com/}
-      AzureAd__TenantId: ${AZURE_AD_TENANT_ID}
-      AzureAd__ClientId: ${AZURE_AD_CLIENT_ID}
-      AzureAd__ClientSecret: ${AZURE_AD_CLIENT_SECRET}
+      Runner__ServiceBaseUrl: http://server:8080
+      Filesystem__Roots__0__Label: Media
+      Filesystem__Roots__0__Path: /media
     volumes:
       - /path/to/media:/media
-      - runner-scratch:/scratch
+      - ./runner-config:/app/config:Z   # appsettings.json with the runner key, written by `configure`
+      - runner-scratch:/app/work
     depends_on:
       - server
 
@@ -73,6 +69,13 @@ volumes:
   server-data:
   runner-scratch:
 ```
+
+The runner authenticates with a key issued by the server. Before starting it:
+
+1. Start the server: `docker compose up -d db server`.
+2. Sign in, open **Runner Keys**, click **Add Runner** and copy the key (it is shown once).
+3. Store the server URL and key (encrypted) in `./runner-config`: `mkdir -p runner-config && docker compose run --rm runner configure`.
+4. Start the runner: `docker compose up -d runner`.
 
 ---
 
@@ -160,30 +163,25 @@ docker compose down -v
 
 ## Scaling Runners
 
-To run multiple runners, scale the runner service:
+Each runner needs **its own key**: the key is the runner's identity, so two containers sharing one key would be the
+same runner to the server (and claiming a job fails that runner's other in-progress job). Do not use
+`--scale runner=N`; add a service per runner instead, each with its own config folder:
 
-```bash
-docker compose up -d --scale runner=3
-```
-
-Each runner instance will independently poll the server for encoding jobs. Give each runner a unique name by overriding the environment variable:
+1. On the server's **Runner Keys** page, add `runner-02` and copy its key.
+2. Write its config: `mkdir -p runner-02-config && docker compose run --rm runner-02 configure`.
 
 ```yaml
   runner-02:
-    image: ghcr.io/sannel/encoding-manager-runner:latest
+    image: docker.io/holtsoftware/encode-manager-runner:latest
     restart: unless-stopped
     environment:
-      Runner__ServerUrl: http://server:8080
-      Runner__Name: runner-02
-      HandBrake__CliPath: /usr/bin/HandBrakeCLI
-      Filesystem__ScratchPath: /scratch
-      AzureAd__Instance: ${AZURE_AD_INSTANCE:-https://login.microsoftonline.com/}
-      AzureAd__TenantId: ${AZURE_AD_TENANT_ID}
-      AzureAd__ClientId: ${AZURE_AD_CLIENT_ID}
-      AzureAd__ClientSecret: ${AZURE_AD_CLIENT_SECRET}
+      Runner__ServiceBaseUrl: http://server:8080
+      Filesystem__Roots__0__Label: Media
+      Filesystem__Roots__0__Path: /media
     volumes:
       - /path/to/media:/media
-      - runner-02-scratch:/scratch
+      - ./runner-02-config:/app/config:Z
+      - runner-02-scratch:/app/work
     depends_on:
       - server
 ```

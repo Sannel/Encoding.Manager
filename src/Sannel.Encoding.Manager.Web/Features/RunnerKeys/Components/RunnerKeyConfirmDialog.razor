@@ -1,0 +1,13 @@
+<MudDialog>
+	<DialogContent>
+		<MudText Typo="Typo.body1">@Message</MudText>
+		@if (!string.IsNullOrEmpty(Warning))
+		{
+			<MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">@Warning</MudAlert>
+		}
+	</DialogContent>
+	<DialogActions>
+		<MudButton OnClick="Cancel" Variant="Variant.Text">Cancel</MudButton>
+		<MudButton OnClick="Confirm" Variant="Variant.Filled" Color="@ConfirmColor">@ConfirmText</MudButton>
+	</DialogActions>
+</MudDialog>
