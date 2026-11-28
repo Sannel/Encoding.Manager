@@ -12,6 +12,7 @@
 - Blazor: stateful reconnect for circuits, and open circuits are asked to pause gracefully on shutdown (container updates). JS interop calls are guarded (new .NET 11 analyzers).
 - New anonymous `GET /health` endpoint (short-circuited) for nginx and container health checks.
 - The disc work queue uses source-generated logging.
+- New **Disc Scan Queue** page (`/disc-queue`, in the nav menu): shows the scan, menu inspection or interlace probe running now (with elapsed time) and each waiting disc's pending work in run order. Refreshes every 2 seconds.
 
 ## [0.0.3] - 2026-11-28
 **Breaking for runners:** runners no longer use Entra ID. After upgrading, add each runner on the new **Runner Keys** page, then give the runner its key (`Runner:ApiKey`) and remove its `AzureAd` settings and `Runner:Name`. Runners stop authenticating until they have a key.

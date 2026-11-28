@@ -78,6 +78,8 @@ dotnet run --project src/Sannel.Encoding.Manager.Web -- decrypt --all           
 
 Everything that reads a disc — HandBrake scans (`BackgroundScanCoordinator`, used by both the Scan page and MCP), menu inspections (`DiscMenuService`) and ffmpeg interlace probes (`InterlaceService`) — goes through `IDiscWorkQueue` (`Features/DiscWork/`). Only one disc is worked on at a time: discs wait in FIFO order, and the active disc's items (including ones it queues while active, such as a scan's interlace probes) run one at a time before the next disc starts. `DiscWorkQueueWorker` (a hosted service) is the only consumer. Never start disc work with `Task.Run` or call `IHandBrakeService.ScanAsync` directly from the web app; enqueue it, and do not await other queue items from inside a queued item (that deadlocks).
 
+The **Disc Scan Queue** page (`Features/DiscWork/Pages/DiscWorkQueuePage`, `/disc-queue`) shows the queue by polling `IDiscWorkQueue.GetSnapshot()` every 2 seconds (the queue is in-memory, so there is no hub for it).
+
 ## SignalR
 
 `QueueHub` (`Features/Queue/Hubs/QueueHub.cs`) broadcasts real-time queue updates to connected Blazor UI clients. It is mapped at `/hubs/queue` and requires the `RunnerApi` policy for runner-originated pushes while UI clients use cookie auth.
