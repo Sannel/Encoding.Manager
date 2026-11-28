@@ -1,0 +1,32 @@
+# Example: Sannel Encoding Runner, with local media drives mounted at the same paths as on the server.
+#
+# 1. On the server, open Runner Keys (/runner-keys), click "Add Runner" and copy the key (shown once).
+# 2. Store the server URL and key (the key is encrypted) in ./config:
+#      mkdir -p config && podman compose run --rm runner configure
+#    (or copy config/appsettings.example.json to config/appsettings.json and fill it in — plain text).
+# 3. podman compose up -d
+#
+# Each runner needs its own key: do not scale this service; copy it (with its own config folder) per runner.
+# The image (docker.io/holtsoftware/encode-manager-runner) includes HandBrakeCLI. HandBrake is built without hardware
+# encoders, so encodes use the CPU.
+
+services:
+  runner:
+    image: docker.io/holtsoftware/encode-manager-runner:0.0.3
+    restart: unless-stopped
+    environment:
+      # Media roots this runner can reach. Labels must match the server's roots; paths are inside the container and
+      # match the volume mounts below. (Can also go in config/appsettings.json.)
+      Filesystem__Roots__0__Label: G
+      Filesystem__Roots__0__Path: /mnt/g
+      Filesystem__Roots__1__Label: Q
+      Filesystem__Roots__1__Path: /mnt/q
+    volumes:
+      # Local drives, mounted at the same paths inside the container. The runner writes encoded output into the
+      # destination root, so leave the destination drive read-write.
+      - /mnt/g:/mnt/g
+      - /mnt/q:/mnt/q
+      # Runner:ServiceBaseUrl and Runner:ApiKey (written by `configure`, key encrypted) and its key ring (keys/).
+      - ./config:/app/config:Z
+      # Temporary encode files (downloads, in-progress outputs) — can be large; put it on a disk with space.
+      - ./runner-work:/app/work:Z

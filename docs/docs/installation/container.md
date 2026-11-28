@@ -118,6 +118,10 @@ Two examples run the server image (`docker.io/holtsoftware/encode-manager`) with
 | `examples/postgres/` | Starts its own `postgres:17` container, with its data in `./postgres-data` |
 | `examples/remote-postgres/` | Connects to an existing PostgreSQL server (`DB_HOST`, `DB_PORT`, `DB_SSL_MODE`, …). Create the database and user first; the app creates its tables on startup |
 
+`examples/runner/` runs a runner (`docker.io/holtsoftware/encode-manager-runner`) with the same `/mnt/g` → `/mnt/g`
+mounts. Add the runner on the server's Runner Keys page, run `podman compose run --rm runner configure` to store the
+server URL and key encrypted in `./config`, then `podman compose up -d`.
+
 Both mount local drives at the same paths inside the container (`/mnt/g` → `/mnt/g`), configure them as media roots,
 and keep app data in `./server-data`. They also mount `./config` at `/app/config`. Put an `appsettings.json` there
 (start from `config/appsettings.example.json`) and its values override the compose environment variables. You can
