@@ -103,12 +103,14 @@ public class DiscMenuTools
 		};
 	}
 
-	private static McpDiscMenuResult ToResult(DiscMenuJobStatus status) => status.State switch
+	// Exhaustive over the union: adding a state without handling it here is a compile error. The JSON shape is unchanged.
+	internal static McpDiscMenuResult ToResult(DiscMenuJobStatus status) => status switch
 	{
-		DiscMenuJobState.Queued => new McpDiscMenuResult { Status = "Queued", StartedAt = status.StartedAt, QueuePosition = status.QueuePosition, PollAfterSeconds = ScanTools.PollAfterSeconds },
-		DiscMenuJobState.Inspecting => new McpDiscMenuResult { Status = "Inspecting", StartedAt = status.StartedAt, PollAfterSeconds = ScanTools.PollAfterSeconds },
-		DiscMenuJobState.Completed => new McpDiscMenuResult { Status = "Completed", StartedAt = status.StartedAt, MenuMap = status.Map },
-		_ => new McpDiscMenuResult { Status = status.State.ToString(), StartedAt = status.StartedAt, Error = status.Error },
+		MenuInspectionQueued q => new McpDiscMenuResult { Status = "Queued", StartedAt = q.StartedAt, QueuePosition = q.QueuePosition, PollAfterSeconds = ScanTools.PollAfterSeconds },
+		MenuInspectionRunning r => new McpDiscMenuResult { Status = "Inspecting", StartedAt = r.StartedAt, PollAfterSeconds = ScanTools.PollAfterSeconds },
+		MenuInspectionCompleted c => new McpDiscMenuResult { Status = "Completed", StartedAt = c.StartedAt, MenuMap = c.Map },
+		MenuInspectionFailed f => new McpDiscMenuResult { Status = "Failed", StartedAt = f.StartedAt, Error = f.Error },
+		MenuInspectionUnavailable u => new McpDiscMenuResult { Status = "Unavailable", StartedAt = u.StartedAt, Error = u.Error },
 	};
 
 	private static string Describe(MenuNode menu)

@@ -58,7 +58,7 @@ public sealed class DiscMenuService : IDiscMenuService
 
 		if (!this._options.Enabled)
 		{
-			return new DiscMenuJobStatus { State = DiscMenuJobState.Unavailable, Error = "Disc menu inspection is disabled (DiscMenu:Enabled)." };
+			return new MenuInspectionUnavailable(null, "Disc menu inspection is disabled (DiscMenu:Enabled).");
 		}
 
 		if (!forceRefresh && await this.LoadCachedAsync(physical, ct) is { } cached)
@@ -69,7 +69,7 @@ public sealed class DiscMenuService : IDiscMenuService
 		Job job;
 		lock (this._startLock)
 		{
-			if (!this._jobs.TryGetValue(physical, out job!) || (job.Task.IsCompleted && (forceRefresh || job.Task.Result.State != DiscMenuJobState.Completed)))
+			if (!this._jobs.TryGetValue(physical, out job!) || (job.Task.IsCompleted && (forceRefresh || job.Task.Result is not MenuInspectionCompleted)))
 			{
 				job = new Job(DateTimeOffset.UtcNow);
 				// Blu-ray playlists are mapped to HandBrake titles through the scan (for DVDs it only validates titles).
@@ -112,7 +112,7 @@ public sealed class DiscMenuService : IDiscMenuService
 	public async Task<(byte[] Png, MenuNode Menu)?> GetScreenshotAsync(string rootLabel, string relativePath, string menuId, bool annotated, int? buttonNumber = null, CancellationToken ct = default)
 	{
 		var status = await this.GetStatusAsync(rootLabel, relativePath, ct);
-		if (status is not { State: DiscMenuJobState.Completed, Map: { } map, ScreenshotFolder: { } folder })
+		if (status is not MenuInspectionCompleted { Map: var map, ScreenshotFolder: var folder })
 		{
 			return null;
 		}
@@ -155,24 +155,22 @@ public sealed class DiscMenuService : IDiscMenuService
 
 			if (result.Map is not { } map)
 			{
-				return new DiscMenuJobStatus
-				{
-					State = result.Unavailable ? DiscMenuJobState.Unavailable : DiscMenuJobState.Failed,
-					StartedAt = job.StartedAt,
-					Error = result.Error,
-				};
+				var error = result.Error ?? "The disc menu probe produced no menu map.";
+				return result.Unavailable
+					? new MenuInspectionUnavailable(job.StartedAt, error)
+					: new MenuInspectionFailed(job.StartedAt, error);
 			}
 
 			// The scan was queued ahead of the probe, so it has finished by now.
 			var scanStatus = await scan;
 			HandBrakeTitleMapper.Fill(map, scanStatus.State == BackgroundJobState.Completed ? scanStatus.Result?.Titles : null);
 			await this.SaveCacheAsync(physical, map, folder, stopping);
-			return new DiscMenuJobStatus { State = DiscMenuJobState.Completed, StartedAt = job.StartedAt, Map = map, ScreenshotFolder = folder };
+			return new MenuInspectionCompleted(job.StartedAt, map, folder);
 		}
 		catch (Exception ex)
 		{
 			this._logger.LogError(ex, "Disc menu inspection failed for {Path}", physical);
-			return new DiscMenuJobStatus { State = DiscMenuJobState.Failed, StartedAt = job.StartedAt, Error = ex.Message };
+			return new MenuInspectionFailed(job.StartedAt, ex.Message);
 		}
 	}
 
@@ -184,8 +182,8 @@ public sealed class DiscMenuService : IDiscMenuService
 		}
 
 		return job.RunningSince is null
-			? new DiscMenuJobStatus { State = DiscMenuJobState.Queued, StartedAt = job.StartedAt, QueuePosition = this._queue.GetDiscPosition(physical) }
-			: new DiscMenuJobStatus { State = DiscMenuJobState.Inspecting, StartedAt = job.StartedAt };
+			? new MenuInspectionQueued(job.StartedAt, this._queue.GetDiscPosition(physical))
+			: new MenuInspectionRunning(job.StartedAt);
 	}
 
 	private async Task<DiscMenuJobStatus?> LoadCachedAsync(string physical, CancellationToken ct)
@@ -198,9 +196,12 @@ public sealed class DiscMenuService : IDiscMenuService
 		}
 
 		var map = DiscMenuJson.Deserialize(row.MenuJson);
-		return map is null
-			? null
-			: new DiscMenuJobStatus { State = DiscMenuJobState.Completed, StartedAt = row.CachedAt, Map = map, ScreenshotFolder = row.ScreenshotFolder };
+		if (map is null)
+		{
+			return null;
+		}
+
+		return new MenuInspectionCompleted(row.CachedAt, map, row.ScreenshotFolder);
 	}
 
 	private async Task SaveCacheAsync(string physical, DiscMenuMap map, string folder, CancellationToken ct)

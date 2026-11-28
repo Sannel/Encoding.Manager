@@ -3,6 +3,8 @@ using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Components.Server.Circuits;
+using Sannel.Encoding.Manager.Web.Features.Shared.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting.Systemd;
 using Microsoft.Extensions.Hosting.WindowsServices;
@@ -160,6 +162,10 @@ builder.Services.Configure<CookieAuthenticationOptions>(CookieAuthenticationDefa
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 builder.Services.AddMudServices();
+
+// Pause open Blazor circuits gracefully when the app stops (ASP.NET Core 11 Circuit.RequestCircuitPauseAsync).
+builder.Services.AddSingleton<CircuitShutdownPauser>();
+builder.Services.AddScoped<CircuitHandler, CircuitTrackingHandler>();
 
 // Expose authentication state to Blazor components
 builder.Services.AddCascadingAuthenticationState();
@@ -393,7 +399,13 @@ if (mcpOptions.Enabled)
 {
     app.MapMcp("/mcp").RequireAuthorization(ApiKeyDefaults.Policy);
 }
+
+// Liveness check for nginx / container health checks: anonymous and short-circuited (skips the rest of the pipeline).
+app.MapGet("/health", [ShortCircuit] () => "Healthy").AllowAnonymous();
+
 app.MapRazorComponents<App>()
-    .AddInteractiveServerRenderMode();
+    .AddInteractiveServerRenderMode(options =>
+        // Stateful reconnect: a circuit survives a brief network drop (e.g. through nginx) without losing its state.
+        options.ConfigureConnection = connection => connection.AllowStatefulReconnects = true);
 
 await app.RunAsync();
