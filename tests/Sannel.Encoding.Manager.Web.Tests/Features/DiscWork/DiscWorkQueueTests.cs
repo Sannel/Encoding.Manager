@@ -179,6 +179,35 @@ public class DiscWorkQueueTests
 		return Task.FromResult(true);
 	};
 
+	[Fact]
+	public async Task ChangedIsRaisedWhenItemsAreQueuedStartAndFinish()
+	{
+		await using var harness = await Harness.StartAsync();
+		var snapshots = new ConcurrentQueue<DiscWorkQueueSnapshot>();
+		harness.Queue.Changed += () => throw new InvalidOperationException("a broken subscriber");
+		harness.Queue.Changed += () => snapshots.Enqueue(harness.Queue.GetSnapshot());
+
+		var (blocker, release) = await harness.BlockAsync(_discA);
+		var pending = harness.Queue.EnqueueAsync(DiscWorkKind.MenuInspection, _discB, "B1", _ => Task.FromResult(true));
+
+		// Queued (blocker), started (blocker), queued (B1).
+		Assert.Contains(snapshots, s => s.Running?.Description == "blocker");
+		Assert.Contains(snapshots, s => s.Pending.Any(i => i.Description == "B1"));
+
+		release.SetResult();
+		Assert.True(await blocker.WaitAsync(_timeout, TestContext.Current.CancellationToken));
+		Assert.True(await pending.WaitAsync(_timeout, TestContext.Current.CancellationToken));
+
+		// The last change after B1 finished shows an idle queue, and the throwing subscriber broke nothing.
+		var deadline = DateTime.UtcNow + _timeout;
+		while (snapshots.LastOrDefault() is not { Running: null, Pending.Count: 0 } && DateTime.UtcNow < deadline)
+		{
+			await Task.Delay(10, TestContext.Current.CancellationToken);
+		}
+
+		Assert.True(snapshots.Last() is { Running: null, Pending.Count: 0 });
+	}
+
 	private static void InterlockedMax(ref int target, int value)
 	{
 		var current = Volatile.Read(ref target);

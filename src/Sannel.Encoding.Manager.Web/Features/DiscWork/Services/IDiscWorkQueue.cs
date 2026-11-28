@@ -28,4 +28,11 @@ public interface IDiscWorkQueue
 
 	/// <summary>Returns the running item and the pending items in run order.</summary>
 	DiscWorkQueueSnapshot GetSnapshot();
+
+	/// <summary>
+	/// Raised after the queue changes: an item was added, started, finished or cancelled. It is raised outside the
+	/// queue's lock on whichever thread made the change, so handlers must be quick and must not block (call
+	/// <see cref="GetSnapshot"/> to see the new state). Exceptions thrown by handlers are logged and ignored.
+	/// </summary>
+	event Action? Changed;
 }
