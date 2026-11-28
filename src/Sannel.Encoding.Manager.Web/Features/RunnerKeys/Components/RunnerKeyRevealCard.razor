@@ -1,0 +1,45 @@
+<MudCard Class="mb-4 pa-4" Elevation="3" Style="border: 2px solid var(--mud-palette-success);">
+	<MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+		<MudText Typo="Typo.h6">Key for runner "@Generated.RunnerName"</MudText>
+		<MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="OnDismiss" aria-label="Dismiss" />
+	</MudStack>
+	<MudAlert Severity="Severity.Warning" Dense="true" Class="my-3">
+		Copy this key now. It won't be shown again.
+	</MudAlert>
+	<MudTextField T="string" Value="@Generated.Key" ReadOnly="true" Variant="Variant.Outlined"
+		Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.ContentCopy"
+		OnAdornmentClick="@(() => CopyAsync(Generated.Key, "Runner key copied."))" AdornmentAriaLabel="Copy runner key"
+		Style="font-family:monospace;" />
+
+	<MudText Typo="Typo.subtitle1" Class="mt-4 mb-1">Set up the runner</MudText>
+	<MudTabs Elevation="0" Rounded="true">
+		<MudTabPanel Text="configure (recommended)">
+			<MudText Typo="Typo.body2" Class="mb-2">
+				Run the runner's setup wizard and paste the server URL and the key. The key is stored encrypted in
+				<code>config/appsettings.json</code>.
+			</MudText>
+			<MudTextField T="string" Value="@ConfigureCommand" ReadOnly="true" Lines="3" Variant="Variant.Outlined"
+				Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.ContentCopy"
+				OnAdornmentClick="@(() => CopyAsync(ConfigureCommand, "Command copied."))" Style="font-family:monospace;" />
+		</MudTabPanel>
+		<MudTabPanel Text="appsettings.json">
+			<MudText Typo="Typo.body2" Class="mb-2">
+				Or put this in the runner's <code>config/appsettings.json</code> (the key is stored in plain text this way).
+			</MudText>
+			<MudTextField T="string" Value="@JsonSnippet" ReadOnly="true" Lines="7" Variant="Variant.Outlined"
+				Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.ContentCopy"
+				OnAdornmentClick="@(() => CopyAsync(JsonSnippet, "Configuration copied."))" Style="font-family:monospace;" />
+		</MudTabPanel>
+		<MudTabPanel Text="Environment">
+			<MudText Typo="Typo.body2" Class="mb-2">
+				Environment variables work too, but they are visible to anyone who can inspect the container or process.
+			</MudText>
+			<MudTextField T="string" Value="@EnvSnippet" ReadOnly="true" Lines="2" Variant="Variant.Outlined"
+				Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.ContentCopy"
+				OnAdornmentClick="@(() => CopyAsync(EnvSnippet, "Variables copied."))" Style="font-family:monospace;" />
+		</MudTabPanel>
+	</MudTabs>
+	<MudText Typo="Typo.caption" Class="d-block mt-2">
+		The runner also needs <code>Filesystem:Roots</code> entries for the media roots it can reach.
+	</MudText>
+</MudCard>

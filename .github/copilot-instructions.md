@@ -1,5 +1,91 @@
 # Sannel Encoding Manager - Copilot Instructions
 
+## Build, Test, and Run Commands
+
+All commands run from the repository root.
+
+```pwsh
+# Restore, build, and test (full CI pass)
+dotnet restore
+dotnet build --configuration Release
+dotnet test --configuration Release --verbosity normal
+
+# Run a single test class or method
+dotnet test tests/Sannel.Encoding.Manager.HandBrake.Tests --filter "FullyQualifiedName~HandBrakeServiceTests"
+dotnet test tests/Sannel.Encoding.Manager.HandBrake.Tests --filter "FullyQualifiedName~HandBrakeServiceTests.SomeMethodName"
+
+# Run the web app locally
+dotnet run --project src/Sannel.Encoding.Manager.Web/Sannel.Encoding.Manager.Web.csproj
+
+# Run the encoding runner locally
+dotnet run --project src/Sannel.Encoding.Runner/Sannel.Encoding.Runner.csproj
+
+# Build the server and runner container images with podman, using the latest HandBrake release
+# (-Target all|server|runner, -Push, -IfHandBrakeUpdated)
+pwsh scripts/container/build.ps1
+```
+
+## Solution Structure
+
+This is a multi-project .NET 10 solution (`Sannel.Encoding.Manager.slnx`):
+
+| Project | Role |
+|---|---|
+| `Sannel.Encoding.Manager.Web` | Blazor Server web app — UI + API for managing encoding jobs |
+| `Sannel.Encoding.Runner` | Worker service — polls the web API, runs HandBrakeCLI, ships logs back |
+| `Sannel.Encoding.Manager.Data` | EF Core `AppDbContext`, all entity definitions, and the `Features/` data layer |
+| `Sannel.Encoding.Manager.HandBrake` | HandBrakeCLI wrapper — scan, encode, parse JSON output |
+| `Sannel.Encoding.Manager.Jellyfin` | Typed HTTP client for the Jellyfin API |
+| `Sannel.Encoding.Manager.Migrations.Sqlite` | EF Core migrations for SQLite |
+| `Sannel.Encoding.Manager.Migrations.Postgres` | EF Core migrations for PostgreSQL |
+
+`AppDbContext` lives in `Sannel.Encoding.Manager.Data` but is referenced by the Web project via a project reference. Entity classes are co-located with their feature slices inside the Data project (`Features/<Feature>/Entities/`).
+
+## Authentication
+
+The web app has three authentication schemes:
+
+- **OpenIdConnect + Cookie** (Microsoft Identity Web, `AzureAd` config section) — for interactive Blazor UI users. This is the default scheme.
+- **`RunnerKey`** (`Features/Runner/Authentication/RunnerKeyAuthenticationHandler.cs`) — runner API keys sent as `Authorization: Bearer ser_…`, issued on the Runner Keys page (`Features/RunnerKeys`) and stored as SHA-256 hashes. Only the `"RunnerApi"` policy names this scheme, and it is applied only to `RunnerController` (`api/runner/*`) and `LogIngestionController` (`api/logs/ingest`). The principal carries `runner_id` / `runner_name` claims; use `AuthenticatedRunner.FromPrincipal(User)` for the runner's identity and never trust a runner name from the request.
+- **`McpApiKey`** — per-user MCP keys (`sem_…`) for `/mcp`, under the `"McpApi"` policy.
+
+All pages require authentication by default (fallback policy = `RequireAuthenticatedUser`, default scheme only). Use `[AllowAnonymous]` to opt out.
+
+The runner (`Sannel.Encoding.Runner`) authenticates with `Runner:ApiKey` (added as a Bearer header by `RunnerApiKeyHandler`, redacted from HttpClient logs) and talks to the server over HTTPS only — it does not use SignalR. It learns its name from `GET api/runner/me`.
+
+## Encrypted Configuration
+
+Both projects support an encrypted JSON config overlay that takes precedence over `appsettings.json`. Run the `configure` subcommand to set it up:
+
+```pwsh
+dotnet run --project src/Sannel.Encoding.Manager.Web -- configure
+dotnet run --project src/Sannel.Encoding.Runner -- configure
+```
+
+Values prefixed with `enc:` in the config file are transparently decrypted at startup. This file should be in `.gitignore` (it may contain secrets).
+
+To read a value back, use the web app's `decrypt` subcommand. It uses the key ring in `config/keys/`, so run it as the user the server runs as:
+
+```pwsh
+dotnet run --project src/Sannel.Encoding.Manager.Web -- decrypt AzureAd:ClientSecret   # one value
+dotnet run --project src/Sannel.Encoding.Manager.Web -- decrypt --all                  # every encrypted value
+```
+
+## Disc Work Queue
+
+Everything that reads a disc — HandBrake scans (`BackgroundScanCoordinator`, used by both the Scan page and MCP), menu inspections (`DiscMenuService`) and ffmpeg interlace probes (`InterlaceService`) — goes through `IDiscWorkQueue` (`Features/DiscWork/`). Only one disc is worked on at a time: discs wait in FIFO order, and the active disc's items (including ones it queues while active, such as a scan's interlace probes) run one at a time before the next disc starts. `DiscWorkQueueWorker` (a hosted service) is the only consumer. Never start disc work with `Task.Run` or call `IHandBrakeService.ScanAsync` directly from the web app; enqueue it, and do not await other queue items from inside a queued item (that deadlocks).
+
+## SignalR
+
+`QueueHub` (`Features/Queue/Hubs/QueueHub.cs`) broadcasts real-time queue updates to connected Blazor UI clients. It is mapped at `/hubs/queue` and requires the `RunnerApi` policy for runner-originated pushes while UI clients use cookie auth.
+
+## Testing
+
+- **Framework**: xUnit + NSubstitute (mocking)
+- Test projects live under `tests/`
+- Use `NSubstitute.Substitute.For<T>()` to create mocks; see `HandBrakeServiceTests` for the established factory-method pattern (`CreateMockRunner`, `CreateService`).
+- No test database setup needed — data-layer tests mock `AppDbContext` or use in-memory providers.
+
 ## Scripting Constraints
 
 - **Do NOT use Python** for any scripting or command-line operations.
@@ -287,6 +373,8 @@ dotnet ef migrations add <MigrationName> `
     --namespace Sannel.Encoding.Manager.Migrations.Postgres.Migrations
 ```
 
-### How provider routing works at runtime
+### ### Version Management
 
-`Program.cs` selects the correct migration assembly based on the configured `Database:Provider` setting. When `"postgres"` or `"postgresql"` is specified, EF Core uses `Sannel.Encoding.Manager.Migrations.Postgres` as its migration assembly; otherwise it defaults to SQLite using `Sannel.Encoding.Manager.Migrations.Sqlite`. Each migration project contains its own `IDesignTimeDbContextFactory` so that `dotnet ef` can create the correct `DbContext` at design time without needing `--startup-project`.
+The project uses `CHANGELOG.md` to track versions and changes.
+- The current version is **0.0.3**.
+- Always update `CHANGELOG.md` when making changes to reflect the work performed in the current version.

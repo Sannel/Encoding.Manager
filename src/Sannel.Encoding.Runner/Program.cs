@@ -1,7 +1,9 @@
 using Microsoft.Extensions.Logging.EventLog;
+using Microsoft.Extensions.Options;
 using Sannel.Encoding.Manager.HandBrake;
 using Sannel.Encoding.Runner;
 using Sannel.Encoding.Runner.Features.Configuration;
+using Sannel.Encoding.Runner.Features.Logging.Services;
 using Sannel.Encoding.Runner.Features.Runner.Options;
 using Sannel.Encoding.Runner.Features.Runner.Services;
 
@@ -57,57 +59,37 @@ builder.Services.AddSingleton<IHandBrakeService, HandBrakeService>();
 
 // Runner services
 builder.Services.AddSingleton<PathNormalizer>();
-builder.Services.AddSingleton<IRunnerAccessTokenProvider, RunnerAccessTokenProvider>();
-builder.Services.AddTransient<RunnerBearerTokenHandler>();
+// Every request to the server carries the runner API key (Authorization: Bearer ser_…). The header is redacted from
+// HttpClient logging so the key never reaches a log, whatever the log level.
+builder.Services.AddTransient<RunnerApiKeyHandler>();
 builder.Services.AddHttpClient<IRunnerApiClient, RunnerApiClient>()
-	.AddHttpMessageHandler<RunnerBearerTokenHandler>();
+	.AddHttpMessageHandler<RunnerApiKeyHandler>()
+	.RedactLoggedHeaders(["Authorization"]);
+builder.Services.AddHttpClient(nameof(IRunnerApiClient), (sp, client) =>
+{
+	var runnerOpts = sp.GetRequiredService<IOptions<RunnerOptions>>().Value;
+	var baseUrl = runnerOpts.ServiceBaseUrl?.Trim().TrimEnd('/') + "/";
+	client.BaseAddress = new Uri(baseUrl);
+}).AddHttpMessageHandler<RunnerApiKeyHandler>()
+	.RedactLoggedHeaders(["Authorization"]);
+
+// Remote log shipping to server. The server records entries under the runner the key belongs to, so the source sent
+// here is only a placeholder.
+builder.Services.AddSingleton<ILoggerProvider>(sp =>
+	new RemoteLoggerProvider(sp.GetRequiredService<IHttpClientFactory>(), "runner"));
 
 // Worker
 builder.Services.AddHostedService<EncodingWorkerService>();
 
 var host = builder.Build();
 
-var startupLogger = host.Services.GetRequiredService<ILoggerFactory>()
-	.CreateLogger("Sannel.Encoding.Runner.Startup");
+// Settings left over from the Entra ID runner login (removed in 0.0.3) are ignored; say so once so nobody wonders.
 var configuration = host.Services.GetRequiredService<IConfiguration>();
-
-var tenantId = configuration["AzureAd:TenantId"]?.Trim();
-var clientId = configuration["AzureAd:ClientId"]?.Trim();
-var clientSecret = configuration["AzureAd:ClientSecret"]?.Trim();
-var configuredScope = configuration["AzureAd:Scope"]?.Trim();
-
-if (!IsConfigured(tenantId))
+if (configuration.GetSection("AzureAd").GetChildren().Any() || !string.IsNullOrWhiteSpace(configuration["Runner:Name"]))
 {
-	startupLogger.LogWarning("AzureAd:TenantId is not configured. Token acquisition will fail.");
+	host.Services.GetRequiredService<ILoggerFactory>()
+		.CreateLogger("Sannel.Encoding.Runner.Startup")
+		.LogWarning("The 'AzureAd' settings and 'Runner:Name' are no longer used: the runner authenticates with 'Runner:ApiKey' and gets its name from the server. They can be removed.");
 }
-
-if (!IsConfigured(clientId))
-{
-	startupLogger.LogWarning("AzureAd:ClientId is not configured. Token acquisition will fail.");
-}
-
-if (!IsConfigured(clientSecret))
-{
-	startupLogger.LogWarning("AzureAd:ClientSecret is not configured. Token acquisition will fail.");
-}
-
-if (string.IsNullOrWhiteSpace(configuredScope))
-{
-	if (IsConfigured(clientId))
-	{
-		startupLogger.LogWarning(
-			"AzureAd:Scope is not configured. Runner will fall back to scope 'api://{ClientId}/.default'. Configure AzureAd:Scope explicitly to avoid audience mismatch.",
-			clientId);
-	}
-	else
-	{
-		startupLogger.LogWarning(
-			"AzureAd:Scope is not configured and AzureAd:ClientId is missing. Token acquisition will fail until Azure AD settings are configured.");
-	}
-}
-
-static bool IsConfigured(string? value) =>
-	!string.IsNullOrWhiteSpace(value)
-	&& !value.StartsWith("YOUR_", StringComparison.OrdinalIgnoreCase);
 
 host.Run();

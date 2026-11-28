@@ -1,0 +1,93 @@
+@page "/runner-keys"
+@rendermode InteractiveServer
+@using Sannel.Encoding.Manager.Web.Features.RunnerKeys.Components
+
+<PageTitle>Runner Keys</PageTitle>
+
+<MudText Typo="Typo.h3" GutterBottom="true">Runner Keys</MudText>
+<MudText Class="mb-4">
+	Each encoding runner authenticates with its own API key. A key only works for the runner endpoints
+	(claiming jobs, reporting progress, shipping logs) and only for that runner's jobs.
+</MudText>
+
+@if (_revealed is not null)
+{
+	<RunnerKeyRevealCard Generated="@_revealed" ServerUrl="@ServerUrl" OnDismiss="DismissReveal" />
+}
+
+<MudStack Row="true" Class="mb-4" Spacing="2">
+	<MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+		OnClick="AddRunnerAsync" Disabled="_isBusy">Add Runner</MudButton>
+	<MudButton Variant="Variant.Text" Href="runners" StartIcon="@Icons.Material.Filled.Dns">Runners</MudButton>
+</MudStack>
+
+@if (_isLoading)
+{
+	<MudProgressCircular Indeterminate="true" Color="Color.Primary" />
+}
+else if (_runners.Count == 0)
+{
+	<MudAlert Severity="Severity.Info">No runners yet. Add a runner to generate its key.</MudAlert>
+}
+else
+{
+	<MudTable Items="_runners" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm">
+		<HeaderContent>
+			<MudTh>Name</MudTh>
+			<MudTh>Key</MudTh>
+			<MudTh>Created</MudTh>
+			<MudTh>Last Used</MudTh>
+			<MudTh>Last Seen</MudTh>
+			<MudTh>Enabled</MudTh>
+			<MudTh></MudTh>
+		</HeaderContent>
+		<RowTemplate>
+			<MudTd DataLabel="Name">@context.Name</MudTd>
+			<MudTd DataLabel="Key">
+				@if (context.HasKey)
+				{
+					<MudText Typo="Typo.body2" Style="font-family:monospace;">@(context.KeyPrefix)••••••••</MudText>
+				}
+				else
+				{
+					<MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined">No key</MudChip>
+				}
+			</MudTd>
+			<MudTd DataLabel="Created">
+				@if (context.KeyCreatedAt is { } created)
+				{
+					<MudText Typo="Typo.body2">@created.ToLocalTime().ToString("g")</MudText>
+					@if (!string.IsNullOrEmpty(context.KeyCreatedBy))
+					{
+						<MudText Typo="Typo.caption">by @context.KeyCreatedBy</MudText>
+					}
+				}
+			</MudTd>
+			<MudTd DataLabel="Last Used">@Format(context.KeyLastUsedAt)</MudTd>
+			<MudTd DataLabel="Last Seen">@Format(context.LastSeenAt)</MudTd>
+			<MudTd DataLabel="Enabled">
+				<MudIcon Icon="@(context.IsEnabled ? Icons.Material.Filled.CheckCircle : Icons.Material.Filled.PauseCircle)"
+					Color="@(context.IsEnabled ? Color.Success : Color.Default)" Size="Size.Small" />
+			</MudTd>
+			<MudTd>
+				<MudTooltip Text="@(context.HasKey ? "Rotate key" : "Generate key")">
+					<MudIconButton Icon="@(context.HasKey ? Icons.Material.Filled.Autorenew : Icons.Material.Filled.Key)"
+						Color="Color.Warning" Size="Size.Small" Disabled="_isBusy"
+						OnClick="@(() => RotateAsync(context))" />
+				</MudTooltip>
+				@if (context.HasKey)
+				{
+					<MudTooltip Text="Revoke key">
+						<MudIconButton Icon="@Icons.Material.Filled.KeyOff" Color="Color.Error" Size="Size.Small"
+							Disabled="_isBusy" OnClick="@(() => RevokeAsync(context))" />
+					</MudTooltip>
+				}
+			</MudTd>
+		</RowTemplate>
+	</MudTable>
+}
+
+<MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">
+	Treat runner keys like passwords. Anyone with a key can claim that runner's jobs, which include the Jellyfin
+	credentials sent to runners.
+</MudAlert>

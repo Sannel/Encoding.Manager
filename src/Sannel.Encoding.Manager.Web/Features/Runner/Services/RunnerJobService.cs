@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Sannel.Encoding.Manager.Web.Features.Data;
@@ -6,7 +7,6 @@ using Sannel.Encoding.Manager.Web.Features.Queue.Dto;
 using Sannel.Encoding.Manager.Web.Features.Queue.Hubs;
 using Sannel.Encoding.Manager.Web.Features.Queue.Services;
 using Sannel.Encoding.Manager.Web.Features.Runner.Dto;
-using RunnerEntity = Sannel.Encoding.Manager.Web.Features.Runner.Entities.Runner;
 
 namespace Sannel.Encoding.Manager.Web.Features.Runner.Services;
 
@@ -17,55 +17,71 @@ public class RunnerJobService : IRunnerJobService
 	private readonly ILogger<RunnerJobService> _logger;
 	private readonly IHubContext<QueueHub> _hubContext;
 	private readonly QueueChangeNotifier _notifier;
+	private readonly IDataProtector _protector;
 
 	public RunnerJobService(
 		IDbContextFactory<AppDbContext> dbFactory,
 		ILogger<RunnerJobService> logger,
 		IHubContext<QueueHub> hubContext,
-		QueueChangeNotifier notifier)
+		QueueChangeNotifier notifier,
+		IDataProtectionProvider dpProvider)
 	{
 		_dbFactory = dbFactory;
 		_logger = logger;
 		_hubContext = hubContext;
 		_notifier = notifier;
+		_protector = dpProvider.CreateProtector("Jellyfin.Credentials");
 	}
 
 	/// <inheritdoc />
-	public async Task RegisterOrUpdateRunnerAsync(string name, CancellationToken ct = default)
+	public async Task HeartbeatAsync(Guid runnerId, CancellationToken ct = default)
 	{
 		await using var ctx = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
 
 		var runner = await ctx.Runners
-			.FirstOrDefaultAsync(r => r.Name == name, ct)
+			.FirstOrDefaultAsync(r => r.Id == runnerId, ct)
 			.ConfigureAwait(false);
 
-		if (runner is null)
-		{
-			ctx.Runners.Add(new RunnerEntity
-			{
-				Name = name,
-				LastSeenAt = DateTimeOffset.UtcNow
-			});
-		}
-		else
+		if (runner is not null)
 		{
 			runner.LastSeenAt = DateTimeOffset.UtcNow;
+			await ctx.SaveChangesAsync(ct).ConfigureAwait(false);
 		}
-
-		await ctx.SaveChangesAsync(ct).ConfigureAwait(false);
 	}
 
 	/// <inheritdoc />
-	public async Task<bool> IsEnabledAsync(string name, CancellationToken ct = default)
+	public async Task<bool> IsEnabledAsync(Guid runnerId, CancellationToken ct = default)
 	{
 		await using var ctx = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
 
 		var runner = await ctx.Runners
 			.AsNoTracking()
-			.FirstOrDefaultAsync(r => r.Name == name, ct)
+			.FirstOrDefaultAsync(r => r.Id == runnerId, ct)
 			.ConfigureAwait(false);
 
 		return runner?.IsEnabled ?? false;
+	}
+
+	/// <inheritdoc />
+	public async Task<JobOwnership> GetJobOwnershipAsync(Guid jobId, string runnerName, CancellationToken ct = default)
+	{
+		await using var ctx = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+
+		var owner = await ctx.EncodeQueueItems
+			.AsNoTracking()
+			.Where(i => i.Id == jobId)
+			.Select(i => new { i.RunnerName })
+			.FirstOrDefaultAsync(ct)
+			.ConfigureAwait(false);
+
+		if (owner is null)
+		{
+			return JobOwnership.NotFound;
+		}
+
+		return string.Equals(owner.RunnerName, runnerName, StringComparison.Ordinal)
+			? JobOwnership.Owned
+			: JobOwnership.OtherRunner;
 	}
 
 	/// <inheritdoc />
@@ -90,7 +106,8 @@ public class RunnerJobService : IRunnerJobService
 
 		if (item is null)
 		{
-			return false;
+			// The runner is still working on a job that was deleted from the queue: tell it to stop.
+			return true;
 		}
 
 		return string.Equals(item.Status, "CancelRequested", StringComparison.OrdinalIgnoreCase)
@@ -101,6 +118,16 @@ public class RunnerJobService : IRunnerJobService
 	public async Task<ClaimedJobResponse?> ClaimNextJobAsync(string runnerName, CancellationToken ct = default)
 	{
 		await using var ctx = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+
+		// A disabled (or deleted) runner never gets work, whatever it believes about itself.
+		var runnerEnabled = await ctx.Runners
+			.AsNoTracking()
+			.AnyAsync(r => r.Name == runnerName && r.IsEnabled, ct)
+			.ConfigureAwait(false);
+		if (!runnerEnabled)
+		{
+			return null;
+		}
 
 		// Atomic claim: update the first Queued item to Encoding in a single UPDATE ... WHERE
 		var now = DateTimeOffset.UtcNow;
@@ -113,6 +140,25 @@ public class RunnerJobService : IRunnerJobService
 		if (nextItem is null)
 		{
 			return null;
+		}
+
+		// A runner works on one job at a time, so any job still active under its name was abandoned
+		// (e.g. the runner crashed or restarted mid-encode). Fail those before starting the new one.
+		var abandoned = await ctx.EncodeQueueItems
+			.Where(i => i.RunnerName == runnerName
+				&& i.Id != nextItem.Id
+				&& (i.Status == "Encoding" || i.Status == "CancelRequested"))
+			.ToListAsync(ct)
+			.ConfigureAwait(false);
+		foreach (var item in abandoned)
+		{
+			_logger.LogWarning(
+				"Job {JobId} was still {Status} on runner {RunnerName} when it started job {NewJobId}; marking it Failed.",
+				item.Id, item.Status, runnerName, nextItem.Id);
+			item.Status = "Failed";
+			item.CompletedAt = now;
+			item.ProgressPercent = null;
+			item.CurrentTrackProgressPercent = null;
 		}
 
 		// Optimistic update: set status to Encoding
@@ -131,6 +177,11 @@ public class RunnerJobService : IRunnerJobService
 		}
 
 		await ctx.SaveChangesAsync(ct).ConfigureAwait(false);
+		foreach (var item in abandoned)
+		{
+			await NotifyQueueItemUpsertedAsync(item, ct).ConfigureAwait(false);
+		}
+
 		await NotifyQueueItemUpsertedAsync(nextItem, ct).ConfigureAwait(false);
 
 		// Build preset map from tracks
@@ -154,6 +205,8 @@ public class RunnerJobService : IRunnerJobService
 				: "{TVDBShow}/Season {SeasonNumber}/{EpisodeName}";
 		}
 
+		var jellyfinUploadInfo = await BuildJellyfinUploadInfoAsync(ctx, nextItem, ct).ConfigureAwait(false);
+
 		return new ClaimedJobResponse
 		{
 			JobId = nextItem.Id,
@@ -170,7 +223,14 @@ public class RunnerJobService : IRunnerJobService
 			AudioLanguages = settings.AudioLanguages
 				.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
 			SubtitleLanguages = settings.SubtitleLanguages
-				.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+				.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+			JellyfinDownloadUrl = await BuildJellyfinDownloadUrlAsync(ctx, nextItem, ct).ConfigureAwait(false),
+			JellyfinApiKey = await GetDecryptedJellyfinApiKeyAsync(ctx, nextItem, ct).ConfigureAwait(false),
+			JellyfinSftpHost = jellyfinUploadInfo?.Host,
+			JellyfinSftpPort = jellyfinUploadInfo?.Port,
+			JellyfinSftpUsername = jellyfinUploadInfo?.Username,
+			JellyfinSftpPassword = jellyfinUploadInfo?.Password,
+			JellyfinSftpRemotePath = jellyfinUploadInfo?.RemotePath
 		};
 	}
 
@@ -308,5 +368,120 @@ public class RunnerJobService : IRunnerJobService
 		}
 
 		return presetMap;
+	}
+
+	private async Task<string?> BuildJellyfinDownloadUrlAsync(
+		AppDbContext ctx, Queue.Entities.EncodeQueueItem item, CancellationToken ct)
+	{
+		if (item.JellyfinSourceServerId is null || string.IsNullOrEmpty(item.JellyfinSourceItemId))
+		{
+			return null;
+		}
+
+		var server = await ctx.JellyfinServers
+			.AsNoTracking()
+			.FirstOrDefaultAsync(s => s.Id == item.JellyfinSourceServerId, ct)
+			.ConfigureAwait(false);
+
+		if (server is null)
+		{
+			return null;
+		}
+
+		return $"{server.BaseUrl.TrimEnd('/')}/Items/{item.JellyfinSourceItemId}/Download";
+	}
+
+	private async Task<string?> GetDecryptedJellyfinApiKeyAsync(
+		AppDbContext ctx, Queue.Entities.EncodeQueueItem item, CancellationToken ct)
+	{
+		if (item.JellyfinSourceServerId is null)
+		{
+			return null;
+		}
+
+		var server = await ctx.JellyfinServers
+			.AsNoTracking()
+			.FirstOrDefaultAsync(s => s.Id == item.JellyfinSourceServerId, ct)
+			.ConfigureAwait(false);
+
+		if (server is null)
+		{
+			return null;
+		}
+
+		return _protector.Unprotect(server.ApiKey);
+	}
+
+	private async Task<JellyfinRunnerUploadInfo?> BuildJellyfinUploadInfoAsync(
+		AppDbContext ctx,
+		Queue.Entities.EncodeQueueItem item,
+		CancellationToken ct)
+	{
+		if (item.JellyfinDestServerId is null
+			|| item.JellyfinDestRootId is null
+			|| string.IsNullOrWhiteSpace(item.JellyfinDestRelativePath))
+		{
+			return null;
+		}
+
+		var destServer = await ctx.JellyfinServers
+			.AsNoTracking()
+			.FirstOrDefaultAsync(s => s.Id == item.JellyfinDestServerId, ct)
+			.ConfigureAwait(false);
+
+		if (destServer is null)
+		{
+			return null;
+		}
+
+		var destRoot = await ctx.JellyfinDestinationRoots
+			.AsNoTracking()
+			.FirstOrDefaultAsync(r => r.Id == item.JellyfinDestRootId, ct)
+			.ConfigureAwait(false);
+
+		if (destRoot is null)
+		{
+			return null;
+		}
+
+		string? host;
+		if (!string.IsNullOrWhiteSpace(destServer.SftpHost))
+		{
+			host = destServer.SftpHost;
+		}
+		else if (Uri.TryCreate(destServer.BaseUrl, UriKind.Absolute, out var baseUri))
+		{
+			host = baseUri.Host;
+		}
+		else
+		{
+			host = null;
+		}
+
+		var encryptedPassword = destServer.SftpPassword;
+		var password = string.IsNullOrWhiteSpace(encryptedPassword)
+			? null
+			: _protector.Unprotect(encryptedPassword);
+
+		var remotePath = $"{destRoot.RootPath.TrimEnd('/')}/{item.JellyfinDestRelativePath.TrimStart('/')}"
+			.Replace('\\', '/');
+
+		return new JellyfinRunnerUploadInfo
+		{
+			Host = host,
+			Port = destServer.SftpPort <= 0 ? 22 : destServer.SftpPort,
+			Username = destServer.SftpUsername,
+			Password = password,
+			RemotePath = remotePath
+		};
+	}
+
+	private sealed class JellyfinRunnerUploadInfo
+	{
+		public string? Host { get; init; }
+		public int Port { get; init; }
+		public string? Username { get; init; }
+		public string? Password { get; init; }
+		public string RemotePath { get; init; } = string.Empty;
 	}
 }

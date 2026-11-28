@@ -1,0 +1,5 @@
+runner-work/
+# config/ holds the runner key (appsettings.json, keys/); only the example is committed.
+config/*
+!config/appsettings.example.json
+.directory
