@@ -14,8 +14,8 @@ public partial class RunnerKeysPage : ComponentBase
 	[Inject]
 	private IRunnerKeyService KeyService { get; set; } = default!;
 
-	[Inject]
-	private AuthenticationStateProvider AuthenticationStateProvider { get; set; } = default!;
+	[CascadingParameter]
+	private Task<AuthenticationState>? AuthenticationStateTask { get; set; }
 
 	[Inject]
 	private NavigationManager NavigationManager { get; set; } = default!;
@@ -38,7 +38,11 @@ public partial class RunnerKeysPage : ComponentBase
 
 	protected override async Task OnInitializedAsync()
 	{
-		this._user = (await this.AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
+		if (this.AuthenticationStateTask is not null)
+		{
+			this._user = (await this.AuthenticationStateTask).User;
+		}
+
 		await this.ReloadAsync();
 		this._isLoading = false;
 	}

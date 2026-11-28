@@ -1,0 +1,11 @@
+<Project>
+
+	<!-- Shared by every project in the solution (plan 010). Project-specific settings stay in each .csproj. -->
+	<PropertyGroup>
+		<TargetFramework>net11.0</TargetFramework>
+		<Nullable>enable</Nullable>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Version>0.0.4</Version>
+	</PropertyGroup>
+
+</Project>

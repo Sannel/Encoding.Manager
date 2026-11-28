@@ -7,6 +7,7 @@ using Sannel.Encoding.Manager.Web.Features.Scan.Components;
 using Sannel.Encoding.Manager.Web.Features.Scan.Dto;
 using Sannel.Encoding.Manager.Web.Features.Scan.Services;
 using Sannel.Encoding.Manager.HandBrake;
+using Sannel.Encoding.Manager.Web.Features.Shared.Services;
 
 namespace Sannel.Encoding.Manager.Web.Features.Scan.Pages;
 
@@ -199,5 +200,5 @@ public partial class ScanPage : ComponentBase, IDisposable
 
 	private async Task ForceRescan() => await this.RunScan(forceRescan: true);
 
-	private async Task OnAddedToQueue() => await this.JS.InvokeVoidAsync("history.back");
+	private async Task OnAddedToQueue() => await this.JS.TryInvokeVoidAsync("history.back");
 }

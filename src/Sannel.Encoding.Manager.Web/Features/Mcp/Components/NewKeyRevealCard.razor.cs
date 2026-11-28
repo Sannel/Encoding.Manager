@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 using MudBlazor;
+using Sannel.Encoding.Manager.Web.Features.Shared.Services;
 
 namespace Sannel.Encoding.Manager.Web.Features.Mcp.Components;
 
@@ -19,7 +20,13 @@ public partial class NewKeyRevealCard : ComponentBase
 
 	private async Task CopyAsync()
 	{
-		await this.JS.InvokeVoidAsync("navigator.clipboard.writeText", this.Key);
-		this.Snackbar.Add("API key copied.", Severity.Success);
+		if (await this.JS.TryCopyToClipboardAsync(this.Key))
+		{
+			this.Snackbar.Add("API key copied.", Severity.Success);
+		}
+		else
+		{
+			this.Snackbar.Add("Could not copy; select the key and copy it manually.", Severity.Warning);
+		}
 	}
 }
