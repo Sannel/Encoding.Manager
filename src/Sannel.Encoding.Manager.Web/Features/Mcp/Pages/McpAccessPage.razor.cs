@@ -18,8 +18,8 @@ public partial class McpAccessPage : ComponentBase
 	[Inject]
 	private IUserApiKeyService KeyService { get; set; } = default!;
 
-	[Inject]
-	private AuthenticationStateProvider AuthenticationStateProvider { get; set; } = default!;
+	[CascadingParameter]
+	private Task<AuthenticationState>? AuthenticationStateTask { get; set; }
 
 	[Inject]
 	private NavigationManager NavigationManager { get; set; } = default!;
@@ -51,8 +51,7 @@ public partial class McpAccessPage : ComponentBase
 	protected override async Task OnInitializedAsync()
 	{
 		this._mcpEnabled = this.McpOptions.Value.Enabled;
-		var state = await this.AuthenticationStateProvider.GetAuthenticationStateAsync();
-		this._user = state.User;
+		this._user = this.AuthenticationStateTask is null ? null : (await this.AuthenticationStateTask).User;
 		this._objectId = UserIdentity.GetObjectId(this._user);
 		if (this._objectId is not null)
 		{
@@ -130,7 +129,13 @@ public partial class McpAccessPage : ComponentBase
 
 	private async Task CopyEndpointAsync()
 	{
-		await this.JS.InvokeVoidAsync("navigator.clipboard.writeText", this.EndpointUrl);
-		this.Snackbar.Add("Endpoint URL copied.", Severity.Success);
+		if (await this.JS.TryCopyToClipboardAsync(this.EndpointUrl))
+		{
+			this.Snackbar.Add("Endpoint URL copied.", Severity.Success);
+		}
+		else
+		{
+			this.Snackbar.Add("Could not copy; select the URL and copy it manually.", Severity.Warning);
+		}
 	}
 }

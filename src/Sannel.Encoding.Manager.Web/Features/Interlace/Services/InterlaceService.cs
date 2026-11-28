@@ -103,7 +103,7 @@ public sealed class InterlaceService : IInterlaceService
 	/// <inheritdoc />
 	public async Task<IReadOnlyDictionary<string, InterlaceResult>> GetFilesAsync(IReadOnlyList<string> filePhysicalPaths, CancellationToken ct = default)
 	{
-		var results = new Dictionary<string, InterlaceResult>(StringComparer.Ordinal);
+		Dictionary<string, InterlaceResult> results = [with(StringComparer.Ordinal)];
 		var ffmpeg = await this._locator.GetAsync(ct);
 		if (!this._options.Enabled || !ffmpeg.IsAvailable)
 		{

@@ -334,7 +334,7 @@ public class JellyfinSyncService : IJellyfinSyncService
 
 	private static Dictionary<string, JellyfinItem> BuildItemLookup(List<JellyfinItem> items)
 	{
-		var lookup = new Dictionary<string, JellyfinItem>(StringComparer.OrdinalIgnoreCase);
+		Dictionary<string, JellyfinItem> lookup = [with(StringComparer.OrdinalIgnoreCase)];
 		foreach (var item in items)
 		{
 			var key = GetMatchKey(item);

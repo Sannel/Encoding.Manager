@@ -79,10 +79,17 @@ public partial class QueuePage : ComponentBase, IAsyncDisposable
 		}
 
 		this._dotNetRef ??= DotNetObjectReference.Create(this);
-		this._jsModule ??= await this.JS.InvokeAsync<IJSObjectReference>(
-			"import", "./Features/Queue/Pages/QueuePage.razor.js");
-		this._jsObserver = await this._jsModule.InvokeAsync<IJSObjectReference>(
-			"initScrollSentinel", this._scrollSentinel, this._dotNetRef);
+		try
+		{
+			this._jsModule ??= await this.JS.InvokeAsync<IJSObjectReference>(
+				"import", "./Features/Queue/Pages/QueuePage.razor.js");
+			this._jsObserver = await this._jsModule.InvokeAsync<IJSObjectReference>(
+				"initScrollSentinel", this._scrollSentinel, this._dotNetRef);
+		}
+		catch (Exception ex) when (ex is JSException or JSDisconnectedException or TaskCanceledException)
+		{
+			// The circuit went away (or the module failed to load); infinite scroll simply stays off for this render.
+		}
 	}
 
 	private async Task LoadFirstPageAsync()

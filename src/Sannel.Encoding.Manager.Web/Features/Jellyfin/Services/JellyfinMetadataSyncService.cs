@@ -314,7 +314,7 @@ public class JellyfinMetadataSyncService : IJellyfinMetadataSyncService
 		List<JellyfinItem> items,
 		Func<JellyfinItem, string?> keySelector)
 	{
-		var lookup = new Dictionary<string, JellyfinItem>(StringComparer.OrdinalIgnoreCase);
+		Dictionary<string, JellyfinItem> lookup = [with(StringComparer.OrdinalIgnoreCase)];
 		foreach (var item in items)
 		{
 			var key = keySelector(item);

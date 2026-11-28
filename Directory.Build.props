@@ -1,0 +1,14 @@
+<Project>
+
+	<!-- Shared by every project in the solution (plan 010). Project-specific settings stay in each .csproj. -->
+	<PropertyGroup>
+		<TargetFramework>net11.0</TargetFramework>
+		<Nullable>enable</Nullable>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Version>0.0.4</Version>
+		<!-- Runtime-managed async (plan 010): no compiler state machines, cheaper suspended awaits. Off by default in the
+		     .NET 11 SDK; set <UseRuntimeAsync>false</UseRuntimeAsync> in a project to opt it out. -->
+		<Features>$(Features);runtime-async=on</Features>
+	</PropertyGroup>
+
+</Project>

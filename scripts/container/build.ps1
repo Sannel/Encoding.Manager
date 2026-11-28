@@ -31,7 +31,7 @@ param(
 	[ValidateSet('all', 'server', 'runner')]
 	[string]$Target = 'all',
 
-	# Image tag. Default: the <Version> in src/Sannel.Encoding.Manager.Web/Sannel.Encoding.Manager.Web.csproj.
+	# Image tag. Default: the <Version> in Directory.Build.props (shared by every project).
 	[string]$Tag,
 
 	[string]$Repository = 'docker.io/holtsoftware',
@@ -88,11 +88,11 @@ if (-not (Get-Command podman -ErrorAction SilentlyContinue))
 
 if (-not $Tag)
 {
-	[xml]$project = Get-Content (Join-Path $repoRoot 'src/Sannel.Encoding.Manager.Web/Sannel.Encoding.Manager.Web.csproj')
-	$Tag = $project.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ } | Select-Object -First 1
+	[xml]$props = Get-Content (Join-Path $repoRoot 'Directory.Build.props')
+	$Tag = $props.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ } | Select-Object -First 1
 	if (-not $Tag)
 	{
-		throw 'No <Version> in the web project; pass -Tag.'
+		throw 'No <Version> in Directory.Build.props; pass -Tag.'
 	}
 }
 

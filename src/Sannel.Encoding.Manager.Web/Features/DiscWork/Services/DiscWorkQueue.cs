@@ -10,7 +10,7 @@ namespace Sannel.Encoding.Manager.Web.Features.DiscWork.Services;
 /// finds the disc's list empty, so work a disc's own items add (e.g. the interlace probes queued by its scan) runs
 /// before the next disc starts.
 /// </remarks>
-public sealed class DiscWorkQueue : IDiscWorkQueue, IDisposable
+public sealed partial class DiscWorkQueue : IDiscWorkQueue, IDisposable
 {
 	private readonly ILogger<DiscWorkQueue> _logger;
 	private readonly object _lock = new();
@@ -58,7 +58,7 @@ public sealed class DiscWorkQueue : IDiscWorkQueue, IDisposable
 			item.Registration = ct.Register(() => this.CancelPending(item, ct));
 		}
 
-		this._logger.LogDebug("Queued {Kind} for {Disc}: {Description}", kind, item.DiscKey, description);
+		LogQueued(this._logger, kind, item.DiscKey, description);
 		this._signal.Release();
 		return item.Task;
 	}
@@ -138,7 +138,7 @@ public sealed class DiscWorkQueue : IDiscWorkQueue, IDisposable
 	internal async Task RunAsync(WorkItem item, CancellationToken stoppingToken)
 	{
 		item.Registration.Dispose();
-		this._logger.LogInformation("Disc work started: {Kind} for {Disc} ({Description})", item.Kind, item.DiscKey, item.Description);
+		LogStarted(this._logger, item.Kind, item.DiscKey, item.Description);
 		var stopwatch = Stopwatch.StartNew();
 		Exception? failure = null;
 		try
@@ -163,12 +163,12 @@ public sealed class DiscWorkQueue : IDiscWorkQueue, IDisposable
 		}
 		else if (failure is not null)
 		{
-			this._logger.LogWarning(failure, "Disc work failed after {Elapsed}: {Kind} for {Disc}", stopwatch.Elapsed, item.Kind, item.DiscKey);
+			LogFailed(this._logger, failure, stopwatch.Elapsed, item.Kind, item.DiscKey);
 			item.Fail(failure);
 		}
 		else
 		{
-			this._logger.LogInformation("Disc work finished in {Elapsed}: {Kind} for {Disc}", stopwatch.Elapsed, item.Kind, item.DiscKey);
+			LogFinished(this._logger, stopwatch.Elapsed, item.Kind, item.DiscKey);
 		}
 	}
 
@@ -214,6 +214,19 @@ public sealed class DiscWorkQueue : IDiscWorkQueue, IDisposable
 
 	public void Dispose() => this._signal.Dispose();
 
+	// Source-generated logging: no boxing or message parsing per call on the queue's hot path.
+	[LoggerMessage(Level = LogLevel.Debug, Message = "Queued {Kind} for {Disc}: {Description}")]
+	private static partial void LogQueued(ILogger logger, DiscWorkKind kind, string disc, string description);
+
+	[LoggerMessage(Level = LogLevel.Information, Message = "Disc work started: {Kind} for {Disc} ({Description})")]
+	private static partial void LogStarted(ILogger logger, DiscWorkKind kind, string disc, string description);
+
+	[LoggerMessage(Level = LogLevel.Warning, Message = "Disc work failed after {Elapsed}: {Kind} for {Disc}")]
+	private static partial void LogFailed(ILogger logger, Exception exception, TimeSpan elapsed, DiscWorkKind kind, string disc);
+
+	[LoggerMessage(Level = LogLevel.Information, Message = "Disc work finished in {Elapsed}: {Kind} for {Disc}")]
+	private static partial void LogFinished(ILogger logger, TimeSpan elapsed, DiscWorkKind kind, string disc);
+
 	private sealed class DiscGroup(string key)
 	{
 		public string Key { get; } = key;
@@ -222,6 +235,8 @@ public sealed class DiscWorkQueue : IDiscWorkQueue, IDisposable
 	}
 
 	/// <summary>One queued unit of work.</summary>
+	// Not a C# 15 `closed` class: a closed base requires derived generics to use their type parameter in the base type
+	// (CS9383), which WorkItem<T> : WorkItem does not.
 	internal abstract class WorkItem(DiscWorkKind kind, string discKey, string description)
 	{
 		public DiscWorkKind Kind { get; } = kind;

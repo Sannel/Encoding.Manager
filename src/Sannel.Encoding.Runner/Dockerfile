@@ -11,9 +11,9 @@ ARG HANDBRAKE_SHA256=12b046350f2422dc28783ff94229aff4ba5fe5e683431e057355d36163b
 # HandBrakeCLI, compiled from a pinned source release (for each target platform: amd64 and arm64). Keep this stage
 # identical to the one in
 # src/Sannel.Encoding.Manager.Web/Dockerfile so both images share the cached layers (HandBrake is only built once).
-# Same Ubuntu release as the .NET 10 base images so the shared libraries match.
+# Same Ubuntu release as the .NET 11 base images (26.04) so the shared libraries match.
 # ---------------------------------------------------------------------------------------------------------------------
-FROM docker.io/library/ubuntu:24.04 AS handbrake
+FROM docker.io/library/ubuntu:26.04 AS handbrake
 ARG HANDBRAKE_VERSION
 ARG HANDBRAKE_SHA256
 ARG DEBIAN_FRONTEND=noninteractive
@@ -48,11 +48,11 @@ RUN ldd /out/HandBrakeCLI | awk '/=> \// { print $3 }' | xargs -r readlink -f \
 # ---------------------------------------------------------------------------------------------------------------------
 # .NET build
 # ---------------------------------------------------------------------------------------------------------------------
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /src
 
-# Copy solution and project files for restore
-COPY Sannel.Encoding.Manager.slnx ./
+# Copy solution, shared build settings (SDK pin, target framework, central package versions) and project files for restore
+COPY Sannel.Encoding.Manager.slnx global.json Directory.Build.props Directory.Packages.props ./
 COPY src/Sannel.Encoding.Runner/Sannel.Encoding.Runner.csproj src/Sannel.Encoding.Runner/
 COPY src/Sannel.Encoding.Manager.HandBrake/Sannel.Encoding.Manager.HandBrake.csproj src/Sannel.Encoding.Manager.HandBrake/
 
@@ -68,7 +68,7 @@ RUN dotnet publish src/Sannel.Encoding.Runner/Sannel.Encoding.Runner.csproj \
 # ---------------------------------------------------------------------------------------------------------------------
 # Runtime
 # ---------------------------------------------------------------------------------------------------------------------
-FROM mcr.microsoft.com/dotnet/runtime:10.0 AS final
+FROM mcr.microsoft.com/dotnet/runtime:11.0 AS final
 ARG HANDBRAKE_VERSION
 ARG DEBIAN_FRONTEND=noninteractive
 

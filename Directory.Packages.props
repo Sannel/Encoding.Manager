@@ -1,0 +1,45 @@
+<Project>
+
+	<!-- Central Package Management: every package version lives here; .csproj files reference packages without versions. -->
+	<PropertyGroup>
+		<ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+	</PropertyGroup>
+
+	<ItemGroup Label="Microsoft — EF Core">
+		<PackageVersion Include="Microsoft.EntityFrameworkCore" Version="11.0.0" />
+		<PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="11.0.0" />
+		<PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.0" />
+		<PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="11.0.0" />
+	</ItemGroup>
+
+	<ItemGroup Label="Microsoft — ASP.NET Core / Extensions">
+		<PackageVersion Include="Microsoft.AspNetCore.DataProtection" Version="11.0.0" />
+		<PackageVersion Include="Microsoft.AspNetCore.DataProtection.Extensions" Version="11.0.0" />
+		<PackageVersion Include="Microsoft.Extensions.Hosting.Systemd" Version="11.0.0" />
+		<PackageVersion Include="Microsoft.Extensions.Hosting.WindowsServices" Version="11.0.0" />
+		<PackageVersion Include="Microsoft.Extensions.Http" Version="11.0.0" />
+		<PackageVersion Include="Microsoft.Extensions.Logging.EventLog" Version="11.0.0" />
+		<PackageVersion Include="Microsoft.Identity.Web" Version="4.18.0" />
+		<PackageVersion Include="Microsoft.Identity.Web.UI" Version="4.18.0" />
+	</ItemGroup>
+
+	<ItemGroup Label="Third party">
+		<PackageVersion Include="LibVLCSharp" Version="3.10.2" />
+		<PackageVersion Include="ModelContextProtocol.AspNetCore" Version="2.4.0" />
+		<PackageVersion Include="MudBlazor" Version="9.14.0" />
+		<PackageVersion Include="SkiaSharp" Version="4.158.0" />
+		<PackageVersion Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.158.0" />
+		<PackageVersion Include="SSH.NET" Version="2026.0.1" />
+		<PackageVersion Include="VideoLAN.LibVLC.Windows" Version="3.0.24" />
+	</ItemGroup>
+
+	<ItemGroup Label="Tests">
+		<PackageVersion Include="coverlet.collector" Version="10.1.1" />
+		<PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="11.0.0" />
+		<PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
+		<PackageVersion Include="NSubstitute" Version="6.2.0" />
+		<PackageVersion Include="xunit.v3" Version="4.0.3" />
+		<PackageVersion Include="xunit.runner.visualstudio" Version="4.0.1" />
+	</ItemGroup>
+
+</Project>

@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 using MudBlazor;
+using Sannel.Encoding.Manager.Web.Features.Shared.Services;
 
 namespace Sannel.Encoding.Manager.Web.Features.Mcp.Components;
 
@@ -93,7 +94,13 @@ public partial class ClientSetupInstructions : ComponentBase
 
 	private async Task CopyAsync(string text)
 	{
-		await this.JS.InvokeVoidAsync("navigator.clipboard.writeText", text);
-		this.Snackbar.Add("Copied to clipboard.", Severity.Success);
+		if (await this.JS.TryCopyToClipboardAsync(text))
+		{
+			this.Snackbar.Add("Copied to clipboard.", Severity.Success);
+		}
+		else
+		{
+			this.Snackbar.Add("Could not copy; select the text and copy it manually.", Severity.Warning);
+		}
 	}
 }

@@ -117,7 +117,7 @@ public partial class JellyfinBrowsePage : ComponentBase
 			var allServers = await this.ServerService.GetAllServersAsync();
 			var destServers = allServers.Where(s => s.IsDestination).ToList();
 
-			var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			HashSet<string> keys = [with(StringComparer.OrdinalIgnoreCase)];
 
 			foreach (var destServer in destServers)
 			{

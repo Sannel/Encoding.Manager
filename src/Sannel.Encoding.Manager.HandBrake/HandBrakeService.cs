@@ -240,8 +240,8 @@ public class HandBrakeService : IHandBrakeService
 		if (result.ExitCode != 0)
 		{
 			_logger.LogError(
-				"HandBrakeCLI encode failed with exit code {ExitCode}. Stderr: {Stderr}",
-				result.ExitCode,
+				"HandBrakeCLI encode failed: it {ExitDescription}. Stderr: {Stderr}",
+				result.ExitDescription,
 				result.StandardError);
 
 			return new HandBrakeEncodeResult
@@ -251,7 +251,7 @@ public class HandBrakeService : IHandBrakeService
 				Error = new HandBrakeError
 				{
 					ExitCode = result.ExitCode,
-					Message = "HandBrakeCLI encode failed.",
+					Message = $"HandBrakeCLI encode failed (it {result.ExitDescription}).",
 					RawOutput = result.StandardError
 				}
 			};
