@@ -14,6 +14,9 @@ public class EncodeJobSubmission
 	/// <summary>Root-relative (forward-slash) path to the disc folder or media folder.</summary>
 	public required string DiscPath { get; init; }
 
+	/// <summary>Optional display name for the queue (trimmed; blank means none).</summary>
+	public string? Name { get; init; }
+
 	/// <summary>"Titles", "Chapters" or "Files".</summary>
 	public required string Mode { get; init; }
 

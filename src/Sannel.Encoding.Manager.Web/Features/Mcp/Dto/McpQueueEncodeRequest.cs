@@ -12,6 +12,9 @@ public class McpQueueEncodeRequest
 	/// <summary>"disc", "folder" or "file".</summary>
 	public string Selection { get; set; } = string.Empty;
 
+	/// <summary>Optional short display name for the queue (e.g. "The Addams Family (1991)").</summary>
+	public string? Name { get; set; }
+
 	/// <summary>"Titles" or "Chapters" — required for selection "disc", ignored otherwise.</summary>
 	public string? Mode { get; set; }
 

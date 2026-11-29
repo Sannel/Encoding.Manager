@@ -84,6 +84,22 @@ public class EncodeQueueService : IEncodeQueueService
 	}
 
 	/// <inheritdoc />
+	public async Task<bool> UpdateNameAsync(Guid id, string? name, CancellationToken ct = default)
+	{
+		await using var ctx = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+		var item = await ctx.EncodeQueueItems.FirstOrDefaultAsync(i => i.Id == id, ct).ConfigureAwait(false);
+		if (item is null)
+		{
+			return false;
+		}
+
+		item.Name = QueueItemName.Normalize(name);
+		await ctx.SaveChangesAsync(ct).ConfigureAwait(false);
+		await NotifyQueueItemUpsertedAsync(item, ct).ConfigureAwait(false);
+		return true;
+	}
+
+	/// <inheritdoc />
 	public async Task<bool> ResetToQueuedAsync(Guid id, CancellationToken ct = default)
 	{
 		await using var ctx = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
@@ -292,6 +308,62 @@ public class EncodeQueueService : IEncodeQueueService
 		}
 
 		return true;
+	}
+
+	/// <inheritdoc />
+	public async Task<MoveToNextResult> MoveToNextAsync(Guid id, CancellationToken ct = default)
+	{
+		await using var ctx = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+		var item = await ctx.EncodeQueueItems
+			.AsNoTracking()
+			.FirstOrDefaultAsync(i => i.Id == id, ct)
+			.ConfigureAwait(false);
+		if (item is null)
+		{
+			return MoveToNextResult.NotFound;
+		}
+
+		if (item.IsArchived || !string.Equals(item.Status, "Queued", StringComparison.OrdinalIgnoreCase))
+		{
+			return MoveToNextResult.NotQueued;
+		}
+
+		// Runners claim the Queued item with the lowest SortOrder, so the item goes just before the first Queued one.
+		var allItems = await ctx.EncodeQueueItems
+			.Where(i => !i.IsArchived)
+			.OrderBy(i => i.SortOrder)
+			.ThenBy(i => i.CreatedAt)
+			.ToListAsync(ct)
+			.ConfigureAwait(false);
+
+		var tracked = allItems.First(i => i.Id == id);
+		var firstQueuedIndex = allItems.FindIndex(i => string.Equals(i.Status, "Queued", StringComparison.OrdinalIgnoreCase));
+		if (allItems[firstQueuedIndex].Id == id)
+		{
+			return MoveToNextResult.AlreadyNext;
+		}
+
+		// The first Queued item is ahead of the moving one, so its index is unchanged after the removal.
+		allItems.Remove(tracked);
+		allItems.Insert(firstQueuedIndex, tracked);
+
+		var changed = new List<EncodeQueueItem>();
+		for (var i = 0; i < allItems.Count; i++)
+		{
+			if (allItems[i].SortOrder != i)
+			{
+				allItems[i].SortOrder = i;
+				changed.Add(allItems[i]);
+			}
+		}
+
+		await ctx.SaveChangesAsync(ct).ConfigureAwait(false);
+		foreach (var updated in changed)
+		{
+			await NotifyQueueItemUpsertedAsync(updated, ct).ConfigureAwait(false);
+		}
+
+		return MoveToNextResult.Moved;
 	}
 
 	private Task NotifyQueueItemUpsertedAsync(EncodeQueueItem item, CancellationToken ct)

@@ -119,6 +119,7 @@ public partial class McpQueueRequestBuilder
 
 		return (new EncodeJobSubmission
 		{
+			Name = request.Name,
 			RootLabel = request.Root,
 			DiscPath = discPath,
 			Mode = mode,

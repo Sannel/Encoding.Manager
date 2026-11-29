@@ -1,3 +1,5 @@
+@using Sannel.Encoding.Manager.Web.Features.Queue.Services
+
 <MudDialog>
 	<TitleContent>
 		<MudText Typo="Typo.h6">
@@ -6,6 +8,9 @@
 		</MudText>
 	</TitleContent>
 	<DialogContent>
+		<MudTextField T="string" @bind-Value="_name" Label="Job name" Placeholder="(uses the source name)"
+			HelperText="Shown in the queue instead of the source name" Variant="Variant.Outlined" Margin="Margin.Dense"
+			Clearable="true" MaxLength="@QueueItemName.MaxLength" Class="mb-3" />
 		<MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1" Class="mb-4">
 			<MudIcon Icon="@Icons.Material.Filled.Album" Size="Size.Small" Class="mr-1" />
 			@if (!string.IsNullOrEmpty(_discRootLabel))

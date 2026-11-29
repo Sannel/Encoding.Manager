@@ -37,6 +37,7 @@ public class EncodeJobSubmissionService : IEncodeJobSubmissionService
 		var settings = await this._settingsService.GetSettingsAsync(ct);
 		var item = new EncodeQueueItem
 		{
+			Name = QueueItemName.Normalize(submission.Name),
 			DiscPath = submission.DiscPath,
 			DiscRootLabel = submission.RootLabel,
 			Mode = submission.Mode,

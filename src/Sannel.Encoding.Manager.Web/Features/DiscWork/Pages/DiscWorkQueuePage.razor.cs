@@ -7,42 +7,67 @@ namespace Sannel.Encoding.Manager.Web.Features.DiscWork.Pages;
 
 /// <summary>
 /// Live view of the disc work queue: the item running now and the discs waiting behind it, with each disc's pending
-/// scans, menu inspections and interlace probes. The queue is in-memory, so the page polls its snapshot.
+/// scans, menu inspections and interlace probes. The page re-renders as soon as the queue raises
+/// <see cref="IDiscWorkQueue.Changed"/>; Blazor Server pushes each render to the browser over the circuit's SignalR
+/// connection. A 1-second tick only moves the elapsed-time clocks.
 /// </summary>
 public partial class DiscWorkQueuePage : ComponentBase, IAsyncDisposable
 {
-	private static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(2);
+	private static readonly TimeSpan ClockInterval = TimeSpan.FromSeconds(1);
 
 	[Inject]
 	private IDiscWorkQueue Queue { get; set; } = default!;
 
 	private readonly CancellationTokenSource _cts = new();
-	private PeriodicTimer? _timer;
-	private Task? _refreshLoop;
+	private PeriodicTimer? _clock;
+	private Task? _clockLoop;
 	private DiscWorkQueueSnapshot _snapshot = new() { Pending = [] };
 	private IReadOnlyList<DiscGroupView> _groups = [];
 	private DateTimeOffset _now = DateTimeOffset.UtcNow;
+	private DateTimeOffset _updatedAt = DateTimeOffset.UtcNow;
 
-	protected override void OnInitialized() => this.TakeSnapshot();
+	protected override void OnInitialized()
+	{
+		this.Queue.Changed += this.OnQueueChanged;
+		this.TakeSnapshot();
+	}
 
 	protected override void OnAfterRender(bool firstRender)
 	{
 		if (firstRender)
 		{
-			this._timer = new PeriodicTimer(RefreshInterval);
-			this._refreshLoop = this.RefreshLoopAsync(this._timer, this._cts.Token);
+			this._clock = new PeriodicTimer(ClockInterval);
+			this._clockLoop = this.ClockLoopAsync(this._clock, this._cts.Token);
 		}
 	}
 
-	private async Task RefreshLoopAsync(PeriodicTimer timer, CancellationToken ct)
+	/// <summary>Raised on the queue's thread: hop onto the circuit's dispatcher and never block the queue.</summary>
+	private void OnQueueChanged() => _ = this.InvokeAsync(() =>
+	{
+		if (this._cts.IsCancellationRequested)
+		{
+			return;
+		}
+
+		this.TakeSnapshot();
+		this.StateHasChanged();
+	});
+
+	private async Task ClockLoopAsync(PeriodicTimer timer, CancellationToken ct)
 	{
 		try
 		{
 			while (await timer.WaitForNextTickAsync(ct))
 			{
+				// Only re-render while something has a running clock.
+				if (this._snapshot.Running is null && this._groups.Count == 0)
+				{
+					continue;
+				}
+
 				await this.InvokeAsync(() =>
 				{
-					this.TakeSnapshot();
+					this._now = DateTimeOffset.UtcNow;
 					this.StateHasChanged();
 				});
 			}
@@ -62,7 +87,7 @@ public partial class DiscWorkQueuePage : ComponentBase, IAsyncDisposable
 	private void TakeSnapshot()
 	{
 		this._snapshot = this.Queue.GetSnapshot();
-		this._now = DateTimeOffset.UtcNow;
+		this._now = this._updatedAt = DateTimeOffset.UtcNow;
 		this._groups = Group(this._snapshot);
 	}
 
@@ -127,11 +152,12 @@ public partial class DiscWorkQueuePage : ComponentBase, IAsyncDisposable
 
 	public async ValueTask DisposeAsync()
 	{
+		this.Queue.Changed -= this.OnQueueChanged;
 		await this._cts.CancelAsync();
-		this._timer?.Dispose();
-		if (this._refreshLoop is not null)
+		this._clock?.Dispose();
+		if (this._clockLoop is not null)
 		{
-			await this._refreshLoop;
+			await this._clockLoop;
 		}
 
 		this._cts.Dispose();

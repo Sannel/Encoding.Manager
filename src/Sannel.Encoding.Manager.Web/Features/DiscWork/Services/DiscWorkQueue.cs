@@ -22,6 +22,9 @@ public sealed partial class DiscWorkQueue : IDiscWorkQueue, IDisposable
 
 	public DiscWorkQueue(ILogger<DiscWorkQueue> logger) => this._logger = logger;
 
+	/// <inheritdoc />
+	public event Action? Changed;
+
 	/// <summary>Normalizes a disc key (full path, no trailing separator) so different spellings group together.</summary>
 	public static string NormalizeKey(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
 
@@ -60,6 +63,7 @@ public sealed partial class DiscWorkQueue : IDiscWorkQueue, IDisposable
 
 		LogQueued(this._logger, kind, item.DiscKey, description);
 		this._signal.Release();
+		this.RaiseChanged();
 		return item.Task;
 	}
 
@@ -110,6 +114,7 @@ public sealed partial class DiscWorkQueue : IDiscWorkQueue, IDisposable
 		while (true)
 		{
 			await this._signal.WaitAsync(ct);
+			WorkItem item;
 			lock (this._lock)
 			{
 				if (this._active is { Items.Count: 0 })
@@ -125,12 +130,14 @@ public sealed partial class DiscWorkQueue : IDiscWorkQueue, IDisposable
 					continue;
 				}
 
-				var item = active.Items[0];
+				item = active.Items[0];
 				active.Items.RemoveAt(0);
 				item.StartedAt = DateTimeOffset.UtcNow;
 				this._running = item;
-				return item;
 			}
+
+			this.RaiseChanged();
+			return item;
 		}
 	}
 
@@ -155,6 +162,8 @@ public sealed partial class DiscWorkQueue : IDiscWorkQueue, IDisposable
 			{
 				this._running = null;
 			}
+
+			this.RaiseChanged();
 		}
 
 		if (failure is OperationCanceledException && stoppingToken.IsCancellationRequested)
@@ -190,6 +199,8 @@ public sealed partial class DiscWorkQueue : IDiscWorkQueue, IDisposable
 			item.Registration.Dispose();
 			item.Cancel(cancelled);
 		}
+
+		this.RaiseChanged();
 	}
 
 	private void CancelPending(WorkItem item, CancellationToken ct)
@@ -210,6 +221,28 @@ public sealed partial class DiscWorkQueue : IDiscWorkQueue, IDisposable
 		}
 
 		item.Cancel(ct);
+		this.RaiseChanged();
+	}
+
+	/// <summary>Notifies <see cref="Changed"/> subscribers one by one, so a failing handler never breaks the queue or the others.</summary>
+	private void RaiseChanged()
+	{
+		if (this.Changed is not { } changed)
+		{
+			return;
+		}
+
+		foreach (var handler in changed.GetInvocationList().Cast<Action>())
+		{
+			try
+			{
+				handler();
+			}
+			catch (Exception ex)
+			{
+				LogChangedHandlerFailed(this._logger, ex);
+			}
+		}
 	}
 
 	public void Dispose() => this._signal.Dispose();
@@ -226,6 +259,9 @@ public sealed partial class DiscWorkQueue : IDiscWorkQueue, IDisposable
 
 	[LoggerMessage(Level = LogLevel.Information, Message = "Disc work finished in {Elapsed}: {Kind} for {Disc}")]
 	private static partial void LogFinished(ILogger logger, TimeSpan elapsed, DiscWorkKind kind, string disc);
+
+	[LoggerMessage(Level = LogLevel.Warning, Message = "A disc work queue Changed handler threw")]
+	private static partial void LogChangedHandlerFailed(ILogger logger, Exception exception);
 
 	private sealed class DiscGroup(string key)
 	{

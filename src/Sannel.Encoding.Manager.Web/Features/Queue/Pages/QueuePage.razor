@@ -35,7 +35,7 @@ else
 			Class="d-block">
 			<ChildContent>
 				<div class="d-flex align-center px-4 py-2" style="font-size: 0.75rem; font-weight: 600; border-bottom: 1px solid rgba(0,0,0,0.12);">
-					<div style="flex: 2 1 0">Disc</div>
+					<div style="flex: 2 1 0">Source</div>
 					<div style="flex: 1 1 0">Mode</div>
 					<div style="flex: 1 1 0">Tracks</div>
 					<div style="flex: 2 1 0">Show</div>
@@ -47,8 +47,11 @@ else
 				@foreach (var item in _items.Where(i => !string.Equals(i.Status, "Queued", StringComparison.OrdinalIgnoreCase)))
 				{
 					<div class="d-flex align-center px-4 py-1" style="min-height: 44px; border-bottom: 1px solid rgba(0,0,0,0.06);">
-						<div style="flex: 2 1 0">
-							<MudText Typo="Typo.body2">@DiscLabel(item.DiscPath)</MudText>
+						<div style="flex: 2 1 0; min-width: 0; overflow-wrap: anywhere;">
+							@{ var itemSource = QueueItemSourceLabel.For(item.Name, item.DiscPath, item.TracksJson); }
+							<MudTooltip Text="@itemSource.Full">
+								<MudText Typo="Typo.body2">@itemSource.Display</MudText>
+							</MudTooltip>
 						</div>
 						<div style="flex: 1 1 0">
 							<MudText Typo="Typo.body2">@item.Mode</MudText>
@@ -95,6 +98,12 @@ else
 							<MudIconButton Icon="@Icons.Material.Filled.Info" Color="Color.Default"
 								Size="Size.Small" Title="View details"
 								OnClick="@(() => OpenDetailDialogAsync(item))" />
+							<MudTooltip Text="Move to next in queue">
+								<MudIconButton Icon="@Icons.Material.Filled.VerticalAlignTop" Color="Color.Primary"
+									Size="Size.Small"
+									Disabled="@(!CanMoveToNext(item))"
+									OnClick="@(() => MoveToNextAsync(item.Id))" />
+							</MudTooltip>
 							<MudIconButton Icon="@Icons.Material.Filled.ArrowUpward" Color="Color.Default"
 								Size="Size.Small" Title="Move up in queue"
 								Disabled="@(!CanMoveUp(item))"
@@ -121,8 +130,11 @@ else
 			</ChildContent>
 			<ItemRenderer>
 				<div class="d-flex align-center px-4 py-1" style="min-height: 44px; border-bottom: 1px solid rgba(0,0,0,0.06);">
-					<div style="flex: 2 1 0">
-						<MudText Typo="Typo.body2">@DiscLabel(context.DiscPath)</MudText>
+					<div style="flex: 2 1 0; min-width: 0; overflow-wrap: anywhere;">
+						@{ var contextSource = QueueItemSourceLabel.For(context.Name, context.DiscPath, context.TracksJson); }
+						<MudTooltip Text="@contextSource.Full">
+							<MudText Typo="Typo.body2">@contextSource.Display</MudText>
+						</MudTooltip>
 					</div>
 					<div style="flex: 1 1 0">
 						<MudText Typo="Typo.body2">@context.Mode</MudText>
@@ -169,6 +181,12 @@ else
 						<MudIconButton Icon="@Icons.Material.Filled.Info" Color="Color.Default"
 							Size="Size.Small" Title="View details"
 							OnClick="@(() => OpenDetailDialogAsync(context))" />
+						<MudTooltip Text="Move to next in queue">
+							<MudIconButton Icon="@Icons.Material.Filled.VerticalAlignTop" Color="Color.Primary"
+								Size="Size.Small"
+								Disabled="@(!CanMoveToNext(context))"
+								OnClick="@(() => MoveToNextAsync(context.Id))" />
+						</MudTooltip>
 						<MudIconButton Icon="@Icons.Material.Filled.ArrowUpward" Color="Color.Default"
 							Size="Size.Small" Title="Move up in queue"
 							Disabled="@(!CanMoveUp(context))"

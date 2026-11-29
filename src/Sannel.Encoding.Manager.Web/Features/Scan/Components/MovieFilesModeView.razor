@@ -90,6 +90,7 @@ else
 	}
 
 	<MudStack Row="true" AlignItems="AlignItems.Center" Spacing="3" Class="mt-3">
+		<JobNameField @bind-Value="_jobName" />
 		@if (_presets.Count > 0)
 		{
 			<MudSelect T="string?" @bind-Value="_selectedPresetLabel"

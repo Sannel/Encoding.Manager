@@ -7,12 +7,12 @@
 <MudText Typo="Typo.h3" GutterBottom="true">Disc Scan Queue</MudText>
 <MudText Class="mb-4">
 	Scans, menu inspections and interlace probes read the disc, so they run one at a time and one disc at a time.
-	A disc's work all finishes before the next disc starts. This page refreshes every few seconds.
+	A disc's work all finishes before the next disc starts. This page updates live as work is queued, starts and finishes.
 </MudText>
 
 <MudStack Row="true" Class="mb-4" Spacing="2" AlignItems="AlignItems.Center">
 	<MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Refresh" OnClick="Refresh">Refresh</MudButton>
-	<MudText Typo="Typo.caption">Updated @_now.ToLocalTime().ToString("T")</MudText>
+	<MudText Typo="Typo.caption">Last change @_updatedAt.ToLocalTime().ToString("T")</MudText>
 </MudStack>
 
 <MudPaper Class="pa-4 mb-4" Outlined="true">

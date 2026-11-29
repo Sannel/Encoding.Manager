@@ -97,6 +97,9 @@ public abstract class NamingComponentBase : ComponentBase, IDisposable
 	/// <summary>The job preset selected on the scan page (used by tracks without their own preset).</summary>
 	protected string? _selectedPresetLabel;
 
+	/// <summary>Optional display name for the queued job (shown in the queue instead of the source name).</summary>
+	protected string? _jobName;
+
 	/// <summary>Previously looked-up TVDB series from the local cache, for quick re-selection.</summary>
 	protected IReadOnlyList<TvdbCachedSeries> _cachedSeries = [];
 
@@ -137,6 +140,7 @@ public abstract class NamingComponentBase : ComponentBase, IDisposable
 		var user = this.AuthenticationStateTask is null ? null : (await this.AuthenticationStateTask).User;
 		var result = await this.SubmissionService.SubmitAsync(new EncodeJobSubmission
 		{
+			Name = this._jobName,
 			DiscPath = discPath,
 			RootLabel = discRootLabel,
 			Mode = mode,
@@ -155,6 +159,7 @@ public abstract class NamingComponentBase : ComponentBase, IDisposable
 			return;
 		}
 
+		this._jobName = null;
 		var subject = string.Equals(mode, "Files", StringComparison.OrdinalIgnoreCase) ? "Folder" : "Disc";
 		this.Snackbar.Add($"{subject} added to queue with {result.TrackCount} track(s).", Severity.Success);
 		await this.OnAddedToQueue.InvokeAsync();
