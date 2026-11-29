@@ -32,5 +32,17 @@ public static class McpServerInstructions
 		Rules: tracks with a blank outputName are skipped. Output names cannot contain / \ : * ? " < > |.
 		Do not use forceRescan or forceRefresh unless the user asks — they are slow and rate-limited.
 		Confirm the plan (which titles become which files) with the user before queuing when it is ambiguous.
+
+		Jellyfin metadata (view and fix items on the configured Jellyfin servers; changes apply immediately and are logged):
+		1. list_jellyfin_servers, then list_jellyfin_libraries or search_jellyfin_items (missingOverview / missingImdbId /
+		   missingTmdbId / missingTvdbId find incomplete items; parentId walks a library → series → season).
+		2. get_jellyfin_item before changing anything.
+		3. Wrong match (wrong movie/show): search_jellyfin_metadata_providers, then apply_jellyfin_metadata_match with the
+		   right candidate's ProviderIds. Wrong or missing fields: update_jellyfin_item with only the fields to change, and
+		   lock hand-fixed fields (lockedFields) so a later refresh does not undo them. refresh_jellyfin_item re-downloads
+		   metadata; refresh_jellyfin_library rescans files.
+		4. Tell the user what you changed. get_jellyfin_change_log shows every change with old values, for review or undo.
+		Change only what the user asked for, and confirm before bulk edits (many items) or FullRefresh with
+		replaceAllMetadata. File names and folders cannot be changed through these tools.
 		""";
 }

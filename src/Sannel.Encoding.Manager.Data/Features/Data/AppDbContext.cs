@@ -44,6 +44,7 @@ public class AppDbContext : DbContext
 	public DbSet<JellyfinSyncProfile> JellyfinSyncProfiles => this.Set<JellyfinSyncProfile>();
 	public DbSet<JellyfinDestinationRoot> JellyfinDestinationRoots => this.Set<JellyfinDestinationRoot>();
 	public DbSet<JellyfinMetadataServerPair> JellyfinMetadataServerPairs => this.Set<JellyfinMetadataServerPair>();
+	public DbSet<JellyfinMetadataChange> JellyfinMetadataChanges => this.Set<JellyfinMetadataChange>();
 	public DbSet<LogEntry> LogEntries => this.Set<LogEntry>();
 	public DbSet<UserApiKey> UserApiKeys => this.Set<UserApiKey>();
 	public DbSet<DiscMenuCache> DiscMenuCache => this.Set<DiscMenuCache>();
@@ -136,6 +137,21 @@ public class AppDbContext : DbContext
 				.WithMany()
 				.HasForeignKey(e => e.DestinationServerId)
 				.OnDelete(DeleteBehavior.Restrict);
+		});
+
+		modelBuilder.Entity<JellyfinMetadataChange>(entity =>
+		{
+			entity.HasKey(e => e.Id);
+			entity.HasIndex(e => e.CreatedAt);
+			entity.HasIndex(e => new { e.ServerId, e.ItemId });
+			entity.Property(e => e.ServerName).HasMaxLength(256);
+			entity.Property(e => e.ItemId).HasMaxLength(64);
+			entity.Property(e => e.ItemName).HasMaxLength(512);
+			entity.Property(e => e.ItemType).HasMaxLength(64);
+			entity.Property(e => e.Action).HasMaxLength(32);
+			entity.Property(e => e.ChangedBy).HasMaxLength(256);
+			entity.Property(e => e.ChangedByObjectId).HasMaxLength(128);
+			entity.Property(e => e.Via).HasMaxLength(16);
 		});
 
 		modelBuilder.Entity<LogEntry>(entity =>

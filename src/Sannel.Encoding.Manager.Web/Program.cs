@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Server.Circuits;
+using Microsoft.AspNetCore.DataProtection;
 using Sannel.Encoding.Manager.Web.Features.Shared.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting.Systemd;
@@ -181,6 +182,18 @@ builder.Services.AddSingleton<IHandBrakeService, HandBrakeService>();
 builder.Services.Configure<FilesystemOptions>(builder.Configuration.GetSection("Filesystem"));
 builder.Services.AddSingleton<IFilesystemService, FilesystemService>();
 
+// Data Protection: Jellyfin API keys / SFTP passwords in the database, sign-in cookies and runner credentials are
+// encrypted with these keys. Without an explicit location ASP.NET Core keeps them inside the process or container,
+// so every container update made the stored secrets unreadable. They live with the configure key ring
+// (config/keys/, mounted in the container examples) unless DataProtection:KeyPath says otherwise.
+var dataProtectionKeyPath = builder.Configuration["DataProtection:KeyPath"];
+builder.Services.AddDataProtection()
+    .SetApplicationName("Sannel.Encoding.Manager.Web")
+    .PersistKeysToFileSystem(new DirectoryInfo(
+        string.IsNullOrWhiteSpace(dataProtectionKeyPath)
+            ? Sannel.Encoding.Manager.Web.Features.Configuration.ConfigProtector.KeyDirectory
+            : dataProtectionKeyPath));
+
 // Database (Entity Framework Core — SQLite or PostgreSQL)
 // AddDbContextFactory registers both IDbContextFactory<AppDbContext> (singleton) and AppDbContext (scoped),
 // which allows transient services such as TvdbService to safely create short-lived contexts via the factory.
@@ -295,6 +308,8 @@ builder.Services.AddSingleton<Sannel.Encoding.Manager.Web.Features.Jellyfin.Serv
     Sannel.Encoding.Manager.Web.Features.Jellyfin.Services.JellyfinPathBuilder>();
 builder.Services.AddScoped<Sannel.Encoding.Manager.Web.Features.Jellyfin.Services.IJellyfinEncodeService,
     Sannel.Encoding.Manager.Web.Features.Jellyfin.Services.JellyfinEncodeService>();
+builder.Services.AddScoped<Sannel.Encoding.Manager.Web.Features.Jellyfin.Services.IJellyfinMetadataService,
+    Sannel.Encoding.Manager.Web.Features.Jellyfin.Services.JellyfinMetadataService>();
 builder.Services.AddHostedService<Sannel.Encoding.Manager.Web.Features.Jellyfin.BackgroundServices.PlayStateSyncWorker>();
 builder.Services.AddHostedService<Sannel.Encoding.Manager.Web.Features.Jellyfin.BackgroundServices.JellyfinUploadWorker>();
 builder.Services.AddScoped<Sannel.Encoding.Manager.Web.Features.Jellyfin.Services.IJellyfinMetadataSyncService,
@@ -333,7 +348,8 @@ if (mcpOptions.Enabled)
         .WithTools<MetadataTools>(mcpJson)
         .WithTools<PresetTools>(mcpJson)
         .WithTools<QueueTools>(mcpJson)
-        .WithTools<DiscMenuTools>(mcpJson);
+        .WithTools<DiscMenuTools>(mcpJson)
+        .WithTools<JellyfinTools>(mcpJson);
 }
 
 var app = builder.Build();

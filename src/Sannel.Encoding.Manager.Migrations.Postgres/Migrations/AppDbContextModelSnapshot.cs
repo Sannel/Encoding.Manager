@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261129221910_AddQueueItemName";
+    public override string LastMigrationId => "20261129230551_AddJellyfinMetadataChanges";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -136,6 +136,67 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("ServerId");
 
                 b.ToTable("JellyfinDestinationRoots");
+            });
+
+        modelBuilder.Entity("Sannel.Encoding.Manager.Web.Features.Jellyfin.Entities.JellyfinMetadataChange", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Action")
+                    .IsRequired()
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)");
+
+                b.Property<string>("ChangedBy")
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)");
+
+                b.Property<string>("ChangedByObjectId")
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)");
+
+                b.Property<string>("CreatedAt")
+                    .IsRequired()
+                    .HasColumnType("character varying(48)");
+
+                b.Property<string>("DetailsJson")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("ItemId")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)");
+
+                b.Property<string>("ItemName")
+                    .HasMaxLength(512)
+                    .HasColumnType("character varying(512)");
+
+                b.Property<string>("ItemType")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)");
+
+                b.Property<Guid>("ServerId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("ServerName")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)");
+
+                b.Property<string>("Via")
+                    .IsRequired()
+                    .HasMaxLength(16)
+                    .HasColumnType("character varying(16)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("CreatedAt");
+
+                b.HasIndex("ServerId", "ItemId");
+
+                b.ToTable("JellyfinMetadataChanges");
             });
 
         modelBuilder.Entity("Sannel.Encoding.Manager.Web.Features.Jellyfin.Entities.JellyfinMetadataServerPair", b =>

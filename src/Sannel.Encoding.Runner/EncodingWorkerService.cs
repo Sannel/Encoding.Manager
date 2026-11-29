@@ -1004,7 +1004,9 @@ public class EncodingWorkerService : BackgroundService
 
 			using var client = _httpClientFactory.CreateClient();
 			using var request = new HttpRequestMessage(HttpMethod.Get, job.JellyfinDownloadUrl);
-			request.Headers.Add("X-Emby-Token", job.JellyfinApiKey);
+			// Jellyfin 12 only accepts the key in the Authorization header (X-Emby-Token now gets 401).
+			request.Headers.TryAddWithoutValidation("Authorization",
+				$"MediaBrowser Client=\"Sannel Encoding Runner\", Token=\"{job.JellyfinApiKey?.Replace("\"", string.Empty, StringComparison.Ordinal)}\"");
 
 			using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
 			response.EnsureSuccessStatusCode();

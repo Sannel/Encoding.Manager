@@ -143,8 +143,26 @@ public class JellyfinServerService : IJellyfinServerService
 	}
 
 	public string DecryptApiKey(string encryptedApiKey) =>
-		this._protector.Unprotect(encryptedApiKey);
+		this.Unprotect(encryptedApiKey, "API key");
 
 	public string? DecryptSftpPassword(string? encryptedPassword) =>
-		!string.IsNullOrEmpty(encryptedPassword) ? this._protector.Unprotect(encryptedPassword) : null;
+		!string.IsNullOrEmpty(encryptedPassword) ? this.Unprotect(encryptedPassword, "SFTP password") : null;
+
+	/// <summary>
+	/// Decrypts a stored credential. Secrets saved before the encryption keys were kept in config/keys (or after that
+	/// folder was lost) cannot be decrypted; say how to fix it instead of surfacing a cryptography error.
+	/// </summary>
+	private string Unprotect(string value, string what)
+	{
+		try
+		{
+			return this._protector.Unprotect(value);
+		}
+		catch (System.Security.Cryptography.CryptographicException ex)
+		{
+			throw new JellyfinCredentialException(
+				$"The stored Jellyfin {what} can't be decrypted: the encryption keys it was saved with are gone (for example after a container update before keys were kept in config/keys). Re-enter the {what} for this server on the Jellyfin page.",
+				ex);
+		}
+	}
 }

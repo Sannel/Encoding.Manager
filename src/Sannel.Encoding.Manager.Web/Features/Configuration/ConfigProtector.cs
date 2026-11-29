@@ -13,7 +13,11 @@ public static class ConfigProtector
 {
 	public const string Prefix = "enc:";
 
-	private static readonly string KeyDirectory =
+	/// <summary>
+	/// The key ring folder (<c>config/keys/</c> next to the executable). The app's Data Protection keys (Jellyfin
+	/// credentials, sign-in cookies) are kept here too by default, so one mounted folder holds every key.
+	/// </summary>
+	public static readonly string KeyDirectory =
 		Path.Combine(AppContext.BaseDirectory, "config", "keys");
 
 	private static readonly Lazy<IDataProtector> ProtectorLazy = new(() =>
