@@ -95,6 +95,12 @@ else
 							<MudIconButton Icon="@Icons.Material.Filled.Info" Color="Color.Default"
 								Size="Size.Small" Title="View details"
 								OnClick="@(() => OpenDetailDialogAsync(item))" />
+							<MudTooltip Text="Move to next in queue">
+								<MudIconButton Icon="@Icons.Material.Filled.VerticalAlignTop" Color="Color.Primary"
+									Size="Size.Small"
+									Disabled="@(!CanMoveToNext(item))"
+									OnClick="@(() => MoveToNextAsync(item.Id))" />
+							</MudTooltip>
 							<MudIconButton Icon="@Icons.Material.Filled.ArrowUpward" Color="Color.Default"
 								Size="Size.Small" Title="Move up in queue"
 								Disabled="@(!CanMoveUp(item))"
@@ -169,6 +175,12 @@ else
 						<MudIconButton Icon="@Icons.Material.Filled.Info" Color="Color.Default"
 							Size="Size.Small" Title="View details"
 							OnClick="@(() => OpenDetailDialogAsync(context))" />
+						<MudTooltip Text="Move to next in queue">
+							<MudIconButton Icon="@Icons.Material.Filled.VerticalAlignTop" Color="Color.Primary"
+								Size="Size.Small"
+								Disabled="@(!CanMoveToNext(context))"
+								OnClick="@(() => MoveToNextAsync(context.Id))" />
+						</MudTooltip>
 						<MudIconButton Icon="@Icons.Material.Filled.ArrowUpward" Color="Color.Default"
 							Size="Size.Small" Title="Move up in queue"
 							Disabled="@(!CanMoveUp(context))"

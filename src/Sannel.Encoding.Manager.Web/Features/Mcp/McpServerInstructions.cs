@@ -25,7 +25,8 @@ public static class McpServerInstructions
 		   per track (tracks[].presetLabel) when they differ, or as the job presetLabel when all agree. Only use another
 		   preset when the user names one (list_presets). Then queue_encode_job. Use mode "Chapters" when one title holds
 		   several episodes (one track per chapter range), otherwise mode "Titles".
-		6. get_queue to confirm.
+		6. get_queue to confirm. When the user wants a job encoded sooner, move_queue_item_to_next puts a queued job
+		   ahead of the other queued jobs.
 
 		Rules: tracks with a blank outputName are skipped. Output names cannot contain / \ : * ? " < > |.
 		Do not use forceRescan or forceRefresh unless the user asks — they are slow and rate-limited.

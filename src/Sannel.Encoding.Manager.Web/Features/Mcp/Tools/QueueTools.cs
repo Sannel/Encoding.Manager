@@ -65,6 +65,29 @@ public class QueueTools
 		};
 	}
 
+	[McpServerTool(Name = "move_queue_item_to_next", Destructive = false, Idempotent = true)]
+	[Description("""
+		Moves a queued encode job ahead of every other queued job, so it is the next one a runner picks up.
+		Jobs already encoding keep running. Only items with status "Queued" can be moved; get queueItemId from get_queue
+		(id) or queue_encode_job. Returns status "Moved", or "AlreadyNext" when it was already next.
+		""")]
+	public async Task<McpMoveQueueItemResult> MoveQueueItemToNextAsync(
+		[Description("The queue item id (get_queue id, or queue_encode_job queueItemId).")] Guid queueItemId,
+		CancellationToken ct)
+	{
+		var result = await this._queueService.MoveToNextAsync(queueItemId, ct);
+		return result switch
+		{
+			MoveToNextResult.Moved or MoveToNextResult.AlreadyNext => new McpMoveQueueItemResult
+			{
+				QueueItemId = queueItemId,
+				Status = result.ToString(),
+			},
+			MoveToNextResult.NotFound => throw new McpException($"No queue item has id {queueItemId}."),
+			_ => throw new McpException("Only queued items can be moved; this one is encoding, finished, failed, canceled or cleared."),
+		};
+	}
+
 	[McpServerTool(Name = "get_queue", ReadOnly = true, Idempotent = true)]
 	[Description("Lists encode queue items in processing order with their status and progress, one page at a time.")]
 	public async Task<IReadOnlyList<McpQueueItemSummary>> GetQueueAsync(

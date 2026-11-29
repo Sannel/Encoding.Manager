@@ -13,6 +13,7 @@
 - New anonymous `GET /health` endpoint (short-circuited) for nginx and container health checks.
 - The disc work queue uses source-generated logging.
 - New **Disc Scan Queue** page (`/disc-queue`, in the nav menu): shows the scan, menu inspection or interlace probe running now (with elapsed time) and each waiting disc's pending work in run order. It updates live: the disc work queue raises a `Changed` event when work is queued, starts, finishes or is cancelled, and the page re-renders at once (elapsed times tick every second).
+- **Move to next:** a new button on the Encoding Queue page (and the MCP tool `move_queue_item_to_next`) moves a queued job ahead of every other queued job, so it is the next one a runner picks up. Jobs already encoding keep running.
 
 ## [0.0.3] - 2026-11-28
 **Breaking for runners:** runners no longer use Entra ID. After upgrading, add each runner on the new **Runner Keys** page, then give the runner its key (`Runner:ApiKey`) and remove its `AzureAd` settings and `Runner:Name`. Runners stop authenticating until they have a key.

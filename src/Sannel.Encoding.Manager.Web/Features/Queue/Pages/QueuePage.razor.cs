@@ -206,6 +206,28 @@ public partial class QueuePage : ComponentBase, IAsyncDisposable
 		await this.EncodeQueueService.MoveItemAsync(id, direction);
 	}
 
+	private async Task MoveToNextAsync(Guid id)
+	{
+		var result = await this.EncodeQueueService.MoveToNextAsync(id);
+		switch (result)
+		{
+			case MoveToNextResult.Moved:
+				this.Snackbar.Add("Moved to next in queue.", Severity.Success);
+				break;
+			case MoveToNextResult.AlreadyNext:
+				this.Snackbar.Add("That job is already next.", Severity.Info);
+				break;
+			default:
+				this.Snackbar.Add("Only queued jobs can be moved.", Severity.Warning);
+				break;
+		}
+	}
+
+	/// <summary>True for a queued item that is not already the first queued item.</summary>
+	private bool CanMoveToNext(EncodeQueueItem item) =>
+		string.Equals(item.Status, "Queued", StringComparison.OrdinalIgnoreCase)
+		&& this._items.FirstOrDefault(i => string.Equals(i.Status, "Queued", StringComparison.OrdinalIgnoreCase))?.Id != item.Id;
+
 	private async Task OnItemDroppedAsync(MudItemDropInfo<EncodeQueueItem> info)
 	{
 		if (info.Item is null)

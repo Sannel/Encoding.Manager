@@ -20,4 +20,10 @@ public interface IEncodeQueueService
 	Task<int> ClearFinishedAsync(CancellationToken ct = default);
 	Task<bool> MoveItemAsync(Guid id, MoveDirection direction, CancellationToken ct = default);
 	Task<bool> MoveToIndexAsync(Guid id, int targetIndex, CancellationToken ct = default);
+
+	/// <summary>
+	/// Moves a queued item ahead of every other queued item, so it is the next job a runner claims.
+	/// Jobs that are already encoding are not affected.
+	/// </summary>
+	Task<MoveToNextResult> MoveToNextAsync(Guid id, CancellationToken ct = default);
 }
