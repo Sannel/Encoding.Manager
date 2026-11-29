@@ -74,6 +74,15 @@ dotnet run --project src/Sannel.Encoding.Manager.Web -- decrypt AzureAd:ClientSe
 dotnet run --project src/Sannel.Encoding.Manager.Web -- decrypt --all                  # every encrypted value
 ```
 
+The app's ASP.NET Data Protection keys (Jellyfin API keys / SFTP passwords in the database, sign-in cookies, runner credentials) are persisted to the same `config/keys/` folder (`ConfigProtector.KeyDirectory`, or `DataProtection:KeyPath`), so they survive container updates. Never call `AddDataProtection` elsewhere or store new secrets with a different key location.
+
+## Jellyfin
+
+- `Sannel.Encoding.Manager.Jellyfin` is the typed client. It authenticates with `Authorization: MediaBrowser Token="…"` (`JellyfinAuthHandler`); Jellyfin 12 rejects the legacy `X-Emby-Token` header and `api_key` query string with 401.
+- Reading one item with an API key needs a `userId` (`GET /Items/{id}?userId=`, else 400); `JellyfinMetadataService` reads as the first enabled administrator.
+- **Metadata edits** go through `IJellyfinMetadataService` (`Features/Jellyfin/Services`), used by the MCP `JellyfinTools`. Jellyfin's `POST /Items/{id}` copies the editable fields from the body, so always edit the complete item JSON from `GetItemJsonAsync` (`JellyfinItemEditor.Apply` changes only the requested fields) and send it all back — never post a partial DTO. Every change (edit, re-identify, refresh, library scan) is written to `JellyfinMetadataChanges`.
+- `JellyfinMetadataIntegrationTests` runs against a disposable Jellyfin when `JELLYFIN_TEST_URL` and `JELLYFIN_TEST_API_KEY` are set (skipped otherwise).
+
 ## Disc Work Queue
 
 Everything that reads a disc — HandBrake scans (`BackgroundScanCoordinator`, used by both the Scan page and MCP), menu inspections (`DiscMenuService`) and ffmpeg interlace probes (`InterlaceService`) — goes through `IDiscWorkQueue` (`Features/DiscWork/`). Only one disc is worked on at a time: discs wait in FIFO order, and the active disc's items (including ones it queues while active, such as a scan's interlace probes) run one at a time before the next disc starts. `DiscWorkQueueWorker` (a hosted service) is the only consumer. Never start disc work with `Task.Run` or call `IHandBrakeService.ScanAsync` directly from the web app; enqueue it, and do not await other queue items from inside a queued item (that deadlocks).
