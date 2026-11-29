@@ -415,9 +415,6 @@ public partial class QueuePage : ComponentBase, IAsyncDisposable
 	private static bool CanCancelEncoding(string status) =>
 		string.Equals(status, "Encoding", StringComparison.OrdinalIgnoreCase);
 
-	private static string DiscLabel(string discPath) =>
-		Path.GetFileName(discPath.TrimEnd(Path.DirectorySeparatorChar, '/'))
-		?? discPath;
 
 	public async ValueTask DisposeAsync()
 	{
