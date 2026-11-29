@@ -5,6 +5,9 @@ public class McpQueueItemSummary
 {
 	public required Guid Id { get; init; }
 
+	/// <summary>The job's display name, when one was set.</summary>
+	public string? Name { get; init; }
+
 	public string? RootLabel { get; init; }
 
 	public required string DiscPath { get; init; }

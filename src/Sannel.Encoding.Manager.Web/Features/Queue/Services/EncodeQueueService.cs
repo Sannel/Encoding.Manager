@@ -84,6 +84,22 @@ public class EncodeQueueService : IEncodeQueueService
 	}
 
 	/// <inheritdoc />
+	public async Task<bool> UpdateNameAsync(Guid id, string? name, CancellationToken ct = default)
+	{
+		await using var ctx = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+		var item = await ctx.EncodeQueueItems.FirstOrDefaultAsync(i => i.Id == id, ct).ConfigureAwait(false);
+		if (item is null)
+		{
+			return false;
+		}
+
+		item.Name = QueueItemName.Normalize(name);
+		await ctx.SaveChangesAsync(ct).ConfigureAwait(false);
+		await NotifyQueueItemUpsertedAsync(item, ct).ConfigureAwait(false);
+		return true;
+	}
+
+	/// <inheritdoc />
 	public async Task<bool> ResetToQueuedAsync(Guid id, CancellationToken ct = default)
 	{
 		await using var ctx = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);

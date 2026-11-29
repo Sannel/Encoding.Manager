@@ -15,6 +15,9 @@ public interface IEncodeQueueService
 	Task<IReadOnlyList<EncodeQueueItem>> GetPagedItemsAsync(int skip, int take, bool includeCleared = false, CancellationToken ct = default);
 	Task DeleteItemAsync(Guid id, CancellationToken ct = default);
 	Task UpdateTracksAsync(Guid id, List<EncodeTrackConfig> tracks, CancellationToken ct = default);
+
+	/// <summary>Sets or clears a queue item's display name (normalized with <see cref="QueueItemName"/>). False when not found.</summary>
+	Task<bool> UpdateNameAsync(Guid id, string? name, CancellationToken ct = default);
 	Task<bool> ResetToQueuedAsync(Guid id, CancellationToken ct = default);
 	Task<bool> CancelEncodingAsync(Guid id, CancellationToken ct = default);
 	Task<int> ClearFinishedAsync(CancellationToken ct = default);

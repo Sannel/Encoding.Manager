@@ -48,7 +48,7 @@ else
 				{
 					<div class="d-flex align-center px-4 py-1" style="min-height: 44px; border-bottom: 1px solid rgba(0,0,0,0.06);">
 						<div style="flex: 2 1 0; min-width: 0; overflow-wrap: anywhere;">
-							@{ var itemSource = QueueItemSourceLabel.For(item.DiscPath, item.TracksJson); }
+							@{ var itemSource = QueueItemSourceLabel.For(item.Name, item.DiscPath, item.TracksJson); }
 							<MudTooltip Text="@itemSource.Full">
 								<MudText Typo="Typo.body2">@itemSource.Display</MudText>
 							</MudTooltip>
@@ -131,7 +131,7 @@ else
 			<ItemRenderer>
 				<div class="d-flex align-center px-4 py-1" style="min-height: 44px; border-bottom: 1px solid rgba(0,0,0,0.06);">
 					<div style="flex: 2 1 0; min-width: 0; overflow-wrap: anywhere;">
-						@{ var contextSource = QueueItemSourceLabel.For(context.DiscPath, context.TracksJson); }
+						@{ var contextSource = QueueItemSourceLabel.For(context.Name, context.DiscPath, context.TracksJson); }
 						<MudTooltip Text="@contextSource.Full">
 							<MudText Typo="Typo.body2">@contextSource.Display</MudText>
 						</MudTooltip>

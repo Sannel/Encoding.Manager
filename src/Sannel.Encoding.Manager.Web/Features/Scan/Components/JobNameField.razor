@@ -1,0 +1,6 @@
+@using Sannel.Encoding.Manager.Web.Features.Queue.Services
+
+<MudTextField T="string" Value="@Value" ValueChanged="@ValueChanged" Immediate="true"
+	Label="Job name" HelperText="Optional, shown in the queue" Placeholder="e.g. The Addams Family (1991)"
+	Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true"
+	MaxLength="@QueueItemName.MaxLength" Style="min-width: 260px;" />

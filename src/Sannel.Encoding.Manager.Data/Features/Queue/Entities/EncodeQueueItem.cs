@@ -5,6 +5,12 @@ public class EncodeQueueItem
 {
 	public Guid Id { get; set; } = Guid.NewGuid();
 
+	/// <summary>
+	/// Optional display name chosen by the user or an AI client when queueing (e.g. "The Addams Family (1991)").
+	/// The queue shows it instead of the source name. Null when not set.
+	/// </summary>
+	public string? Name { get; set; }
+
 	/// <summary>Physical path to the disc image / directory.</summary>
 	public string DiscPath { get; set; } = string.Empty;
 

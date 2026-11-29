@@ -36,9 +36,11 @@ public partial class QueueDetailDialog : ComponentBase
 	private string _discRelativePath = string.Empty;
 	private string? _globalPresetLabel;
 	private bool _isSaving;
+	private string? _name;
 
 	protected override async Task OnInitializedAsync()
 	{
+		this._name = this.Item.Name;
 		this._presets = await this.PresetService.GetPresetsAsync();
 		try
 		{
@@ -115,8 +117,13 @@ public partial class QueueDetailDialog : ComponentBase
 		this._isSaving = true;
 		try
 		{
+			if (!string.Equals(QueueItemName.Normalize(this._name), this.Item.Name, StringComparison.Ordinal))
+			{
+				await this.EncodeQueueService.UpdateNameAsync(this.Item.Id, this._name);
+			}
+
 			await this.EncodeQueueService.UpdateTracksAsync(this.Item.Id, this._tracks);
-			this.Snackbar.Add("Tracks updated.", Severity.Success);
+			this.Snackbar.Add("Queue item updated.", Severity.Success);
 			this.MudDialog.Close(DialogResult.Ok(true));
 		}
 		catch (Exception ex)

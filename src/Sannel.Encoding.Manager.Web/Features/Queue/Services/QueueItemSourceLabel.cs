@@ -13,18 +13,21 @@ public sealed record QueueItemSourceLabel(string Display, string Full)
 	/// <summary>Longest label shown before it is cut with "…".</summary>
 	public const int MaxLength = 45;
 
-	public static QueueItemSourceLabel For(string discPath, string tracksJson)
+	/// <param name="name">The job's display name; when set it is shown instead of the source name.</param>
+	/// <param name="discPath">The job's disc or folder path.</param>
+	/// <param name="tracksJson">The job's tracks, used to find a single-file job's video.</param>
+	public static QueueItemSourceLabel For(string? name, string discPath, string tracksJson)
 	{
-		var folder = PathName(discPath);
 		var source = SingleSourceFile(tracksJson);
-		if (source is null)
-		{
-			return new QueueItemSourceLabel(Truncate(folder), discPath);
-		}
 
 		// Track sources are relative to the job's folder (DiscPath).
-		var full = string.IsNullOrEmpty(discPath) ? source : $"{discPath.TrimEnd('/', '\\')}/{source}";
-		return new QueueItemSourceLabel(Truncate(PathName(source)), full);
+		var full = source is null
+			? discPath
+			: string.IsNullOrEmpty(discPath) ? source : $"{discPath.TrimEnd('/', '\\')}/{source}";
+		var shown = !string.IsNullOrWhiteSpace(name) ? name.Trim()
+			: source is not null ? PathName(source)
+			: PathName(discPath);
+		return new QueueItemSourceLabel(Truncate(shown), full);
 	}
 
 	/// <summary>The source path of a job with exactly one track that names a source file (a file job), else null.</summary>
