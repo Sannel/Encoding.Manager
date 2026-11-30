@@ -126,9 +126,10 @@ Both mount local drives at the same paths inside the container (`/mnt/g` → `/m
 and keep app data in `./server-data`. They also mount `./config` at `/app/config`. Put an `appsettings.json` there
 (start from `config/appsettings.example.json`) and its values override the compose environment variables. You can
 also write it with `podman compose run --rm server configure`, which encrypts secrets (`enc:`) using a key ring in
-`config/keys/`. The server keeps its own encryption keys in `/app/data/keys` (`./server-data/keys`): they protect the
-Jellyfin API keys and SFTP passwords stored in the database, and sign-in cookies. **Keep `./server-data` mounted and
-back it up**; if its `keys/` folder is lost, re-enter each Jellyfin server's API key (and SFTP password) on the Jellyfin
+`config/keys/`. The server keeps its own encryption keys in a separate `/app/keys` mount (`./keys`): they protect the
+Jellyfin API keys and SFTP passwords stored in the database, and sign-in cookies. **Keep `./keys` mounted, writable by
+the container user (e.g. `chown 1000:1000 keys` when the service sets `user: "1000:1000"`), and
+back it up**; if it is lost, re-enter each Jellyfin server's API key (and SFTP password) on the Jellyfin
 page. `DataProtection__KeyPath` moves these keys to another folder (it must be writable by the container user). To read a value back, run `podman compose run --rm server decrypt AzureAd:ClientSecret`, or
 `decrypt --all` to list every encrypted value. The `.gitignore` keeps everything in `config/` except the example out of git. In either folder, copy `.env.example` to `.env`, fill it in, then run
 `podman compose up -d`.
