@@ -108,12 +108,14 @@ RUN HandBrakeCLI --version \
 LABEL org.sannel.handbrake.version="${HANDBRAKE_VERSION}"
 
 # Everything the app writes goes under /app/data (mount a volume there; the default SQLite database is
-# /app/data/encoding.db). Media roots are mounted by the user, e.g. -v /srv/rips:/media:ro with
+# /app/data/encoding.db, and /app/data/keys holds the Data Protection key ring that encrypts the stored Jellyfin
+# credentials — /app/config is often not writable by the app user). Media roots are mounted by the user, e.g. -v /srv/rips:/media:ro with
 # Filesystem__Roots__0__Label=Rips and Filesystem__Roots__0__Path=/media.
 ENV ASPNETCORE_HTTP_PORTS=8080 \
     HandBrake__ExecutablePath=/usr/local/bin/HandBrakeCLI \
     HandBrake__ScanOutputPath=/app/data/handbrake-scans \
     DiscMenu__OutputPath=/app/data/disc-menus \
+    DataProtection__KeyPath=/app/data/keys \
     DiscMenu__JavaHome=/usr/lib/jvm/bdj-java
 
 WORKDIR /app
