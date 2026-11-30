@@ -76,6 +76,22 @@ else
 							<MudChip T="string" Size="Size.Small" Color="@GetStatusColor(item.Status)" Variant="Variant.Outlined">
 								@item.Status
 							</MudChip>
+							@if (RunnerLabel(item) is { } runnerLabel)
+							{
+								<MudText Typo="Typo.caption" Class="d-block" Style="opacity:.75;">
+									<MudIcon Icon="@Icons.Material.Filled.Dns" Size="Size.Small" Style="vertical-align:middle; font-size:14px;" />
+									@runnerLabel
+								</MudText>
+							}
+							@if (string.Equals(item.Status, "Failed", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(item.LastError))
+							{
+								<MudTooltip Text="@item.LastError">
+									<MudText Typo="Typo.caption" Color="Color.Error" Class="d-block"
+										Style="max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+										@item.LastError
+									</MudText>
+								</MudTooltip>
+							}
 							@if (item.Status == "Encoding" && item.ProgressPercent.HasValue)
 							{
 								<MudStack Spacing="1" Class="mt-1" Style="min-width: 160px; max-width: 200px;">

@@ -45,6 +45,12 @@ public class EncodeQueueItem
 	public DateTimeOffset? CompletedAt { get; set; }
 
 	/// <summary>
+	/// Why the last encode attempt failed (the runner's error, or why the server failed it). Cleared when the job is
+	/// queued again or a runner claims it.
+	/// </summary>
+	public string? LastError { get; set; }
+
+	/// <summary>
 	/// Filesystem root label for <see cref="DiscPath"/>.
 	/// When set, DiscPath is root-relative (forward-slash). When null, DiscPath is an absolute path.
 	/// </summary>

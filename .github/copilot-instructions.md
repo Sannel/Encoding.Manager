@@ -89,6 +89,10 @@ Everything that reads a disc — HandBrake scans (`BackgroundScanCoordinator`, u
 
 The **Disc Scan Queue** page (`Features/DiscWork/Pages/DiscWorkQueuePage`, `/disc-queue`) updates live: it subscribes to `IDiscWorkQueue.Changed` (raised when an item is queued, starts, finishes or is cancelled) and re-renders, which Blazor Server pushes to the browser over the circuit's SignalR connection. The queue and the page share one process, so no hub is needed. Handlers of `Changed` run on the queue's thread: hop onto the dispatcher with `InvokeAsync` and never block.
 
+## Logs
+
+The server (`DatabaseLoggerProvider`) and every runner (shipped to `api/logs/ingest`) store Warning-and-above entries in `LogEntries`. Each entry records who wrote it (`Source`: "Server" or the runner name), the runner it is about (`RunnerName`) and the encode job it is about (`JobId`). Server entries get these from the `{JobId}` / `{RunnerName}` placeholders of the log message (`LogEntryLinks.FromState`), so name them that way in any log call about a job or runner. Runner entries are tied to the job that runner was working on at the entry's timestamp (`LogEntryLinks.JobAt`). Read logs through `ILogQueryService`; the MCP `get_logs` / `get_log_entry` tools (`LogTools`) and the queue detail dialog use it. A failed job keeps its `RunnerName` and stores the reason in `EncodeQueueItem.LastError`.
+
 ## SignalR
 
 `QueueHub` (`Features/Queue/Hubs/QueueHub.cs`) broadcasts real-time queue updates to connected Blazor UI clients. It is mapped at `/hubs/queue` and requires the `RunnerApi` policy for runner-originated pushes while UI clients use cookie auth.

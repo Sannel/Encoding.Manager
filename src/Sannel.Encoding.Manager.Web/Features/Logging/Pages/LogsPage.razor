@@ -44,6 +44,13 @@
 	</MudGrid>
 </MudCard>
 
+@if (JobId is { } filteredJob)
+{
+	<MudAlert Severity="Severity.Info" Dense="true" Class="mb-3" ShowCloseIcon="true" CloseIconClicked="ClearJobFilterAsync">
+		Showing log entries for encode job @filteredJob.
+	</MudAlert>
+}
+
 @if (_isLoading)
 {
 	<MudProgressCircular Indeterminate="true" Color="Color.Primary" />
@@ -59,6 +66,8 @@ else
 			<MudTh>Timestamp</MudTh>
 			<MudTh>Level</MudTh>
 			<MudTh>Source</MudTh>
+			<MudTh>Runner</MudTh>
+			<MudTh>Job</MudTh>
 			<MudTh>Category</MudTh>
 			<MudTh>Message</MudTh>
 			<MudTh>Actions</MudTh>
@@ -75,6 +84,17 @@ else
 				</MudChip>
 			</MudTd>
 			<MudTd DataLabel="Source">@(context.Source ?? "Server")</MudTd>
+			<MudTd DataLabel="Runner">@(context.RunnerName ?? "—")</MudTd>
+			<MudTd DataLabel="Job">
+				@if (context.JobId is { } entryJobId)
+				{
+					<MudLink Href="@($"/logs?jobId={entryJobId}")" Typo="Typo.caption">@entryJobId.ToString()[..8]</MudLink>
+				}
+				else
+				{
+					<MudText Typo="Typo.caption" Style="opacity:.5">—</MudText>
+				}
+			</MudTd>
 			<MudTd DataLabel="Category">
 				<MudText Typo="Typo.caption" Style="max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
 					@context.Category

@@ -238,6 +238,7 @@ builder.Logging.AddDBLogProvider();
 builder.Services.Configure<QueueOptions>(builder.Configuration.GetSection("Queue"));
 builder.Services.AddSingleton<QueueChangeNotifier>();
 builder.Services.AddScoped<IEncodeQueueService, EncodeQueueService>();
+builder.Services.AddScoped<Sannel.Encoding.Manager.Web.Features.Logging.Services.ILogQueryService, Sannel.Encoding.Manager.Web.Features.Logging.Services.LogQueryService>();
 builder.Services.AddScoped<IPresetService, PresetService>();
 
 // Disc work queue: scans, menu inspections and interlace probes run one disc at a time, one item at a time
@@ -350,7 +351,8 @@ if (mcpOptions.Enabled)
         .WithTools<PresetTools>(mcpJson)
         .WithTools<QueueTools>(mcpJson)
         .WithTools<DiscMenuTools>(mcpJson)
-        .WithTools<JellyfinTools>(mcpJson);
+        .WithTools<JellyfinTools>(mcpJson)
+        .WithTools<LogTools>(mcpJson);
 }
 
 var app = builder.Build();
