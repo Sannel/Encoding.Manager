@@ -44,5 +44,10 @@ public static class McpServerInstructions
 		4. Tell the user what you changed. get_jellyfin_change_log shows every change with old values, for review or undo.
 		Change only what the user asked for, and confirm before bulk edits (many items) or FullRefresh with
 		replaceAllMetadata. File names and folders cannot be changed through these tools.
+
+		Troubleshooting: get_logs reads the server's and every runner's warnings and errors, newest first. For a failed
+		encode, get_queue shows the runner that ran it (runnerName) and why it failed (lastError); get_logs with
+		jobId = that item's id lists that job's entries, and get_log_entry gives one entry's full stack trace. Filter by
+		runnerName for a runner's problems, or search / sinceMinutes for anything else. Logs are read-only.
 		""";
 }

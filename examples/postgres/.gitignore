@@ -5,3 +5,4 @@ server-data/
 config/*
 !config/appsettings.example.json
 .directory
+keys/

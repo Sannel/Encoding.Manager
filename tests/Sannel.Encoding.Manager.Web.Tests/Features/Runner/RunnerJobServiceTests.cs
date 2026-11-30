@@ -66,6 +66,49 @@ public sealed class RunnerJobServiceTests : IDisposable
 		Assert.Equal("Encoding", (await ctx.EncodeQueueItems.AsNoTracking().SingleAsync()).Status);
 	}
 
+	[Fact]
+	public async Task AFailedJobKeepsItsRunnerAndRecordsTheError()
+	{
+		var job = NewItem("Encoding", sortOrder: 0, runner: "runner-1");
+		await this.SeedAsync(job);
+
+		var updated = await this.CreateService().UpdateJobStatusAsync(job.Id, "Failed", null, null, "HandBrakeCLI exited with code 3.");
+
+		Assert.True(updated);
+		await using var ctx = await this._dbFactory.CreateDbContextAsync();
+		var item = await ctx.EncodeQueueItems.AsNoTracking().SingleAsync();
+		Assert.Equal("Failed", item.Status);
+		Assert.Equal("runner-1", item.RunnerName);
+		Assert.Equal("HandBrakeCLI exited with code 3.", item.LastError);
+	}
+
+	[Fact]
+	public async Task AnAbandonedJobSaysWhichRunnerAbandonedIt()
+	{
+		var stale = NewItem("Encoding", sortOrder: 0, runner: "runner-1");
+		var next = NewItem("Queued", sortOrder: 1);
+		next.LastError = "old failure";
+		await this.SeedAsync(stale, next);
+
+		await this.CreateService().ClaimNextJobAsync("runner-1");
+
+		await using var ctx = await this._dbFactory.CreateDbContextAsync();
+		var items = await ctx.EncodeQueueItems.AsNoTracking().ToDictionaryAsync(i => i.Id);
+		Assert.Equal("runner-1", items[stale.Id].RunnerName);
+		Assert.Contains("runner-1", items[stale.Id].LastError);
+		Assert.Null(items[next.Id].LastError);
+	}
+
+	[Fact]
+	public void LongErrorsAreShortened()
+	{
+		var error = RunnerJobService.TruncateError(new string('x', RunnerJobService.MaxErrorLength + 50));
+
+		Assert.Equal(RunnerJobService.MaxErrorLength, error!.Length);
+		Assert.EndsWith("…", error);
+		Assert.Null(RunnerJobService.TruncateError("  "));
+	}
+
 	private RunnerJobService CreateService() => new(
 		this._dbFactory,
 		NullLogger<RunnerJobService>.Instance,

@@ -24,6 +24,10 @@ public partial class LogsPage : ComponentBase
 	[Inject]
 	private IJSRuntime JS { get; set; } = default!;
 
+	/// <summary>Only show entries about this encode queue item (the queue detail dialog links here).</summary>
+	[SupplyParameterFromQuery(Name = "jobId")]
+	public Guid? JobId { get; set; }
+
 	private const int PageSize = 50;
 
 	private List<LogEntry> _logs = [];
@@ -37,8 +41,10 @@ public partial class LogsPage : ComponentBase
 
 	private List<string> _knownSources = [];
 
-	protected override async Task OnInitializedAsync()
+	// Runs again when the jobId query string changes (e.g. following a Job link on this page).
+	protected override async Task OnParametersSetAsync()
 	{
+		this._page = 0;
 		await this.LoadPageAsync();
 	}
 
@@ -59,6 +65,11 @@ public partial class LogsPage : ComponentBase
 			if (!string.IsNullOrWhiteSpace(this._levelFilter))
 			{
 				query = query.Where(e => e.Level == this._levelFilter);
+			}
+
+			if (this.JobId is { } jobId)
+			{
+				query = query.Where(e => e.JobId == jobId);
 			}
 
 			if (!string.IsNullOrWhiteSpace(this._sourceFilter))
@@ -103,6 +114,13 @@ public partial class LogsPage : ComponentBase
 		{
 			this._isLoading = false;
 		}
+	}
+
+	private async Task ClearJobFilterAsync()
+	{
+		this.JobId = null;
+		this._page = 0;
+		await this.LoadPageAsync();
 	}
 
 	private async Task PreviousPageAsync()
@@ -184,6 +202,16 @@ public partial class LogsPage : ComponentBase
 		sb.AppendLine($"**Level:** {entry.Level}");
 		sb.AppendLine($"**Timestamp:** {entry.Timestamp:O}");
 		sb.AppendLine($"**Source:** {entry.Source ?? "Server"}");
+		if (!string.IsNullOrWhiteSpace(entry.RunnerName))
+		{
+			sb.AppendLine($"**Runner:** {entry.RunnerName}");
+		}
+
+		if (entry.JobId is { } logJobId)
+		{
+			sb.AppendLine($"**Encode job:** {logJobId}");
+		}
+
 		sb.AppendLine($"**Category:** {entry.Category}");
 		sb.AppendLine();
 		sb.AppendLine("**Message:**");

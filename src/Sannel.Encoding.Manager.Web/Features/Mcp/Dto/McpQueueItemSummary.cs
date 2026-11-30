@@ -27,4 +27,14 @@ public class McpQueueItemSummary
 	public string? CreatedBy { get; init; }
 
 	public string? CreatedVia { get; init; }
+
+	/// <summary>The runner that is encoding the job, or that last encoded it (also kept when it failed).</summary>
+	public string? RunnerName { get; init; }
+
+	public DateTimeOffset? StartedAt { get; init; }
+
+	public DateTimeOffset? CompletedAt { get; init; }
+
+	/// <summary>Why the last attempt failed, when the status is "Failed". get_logs with this item's id as jobId has the details.</summary>
+	public string? LastError { get; init; }
 }

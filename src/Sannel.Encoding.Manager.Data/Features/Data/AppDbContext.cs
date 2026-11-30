@@ -160,6 +160,8 @@ public class AppDbContext : DbContext
 			entity.HasIndex(e => e.Timestamp);
 			entity.HasIndex(e => e.Level);
 			entity.HasIndex(e => e.Source);
+			entity.HasIndex(e => e.JobId);
+			entity.Property(e => e.RunnerName).HasMaxLength(200);
 		});
 
 		modelBuilder.Entity<UserApiKey>(entity =>

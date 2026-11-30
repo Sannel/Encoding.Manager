@@ -45,6 +45,7 @@ public sealed class DatabaseLogger : ILogger
 			return;
 		}
 
+		var (jobId, runnerName) = LogEntryLinks.FromState(state);
 		var entry = new LogEntry
 		{
 			Timestamp = DateTimeOffset.UtcNow,
@@ -53,6 +54,8 @@ public sealed class DatabaseLogger : ILogger
 			Message = formatter(state, exception),
 			Exception = exception?.ToString(),
 			Source = this._source,
+			RunnerName = runnerName,
+			JobId = jobId,
 		};
 
 		try

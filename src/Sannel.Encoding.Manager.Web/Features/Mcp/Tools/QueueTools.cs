@@ -90,7 +90,7 @@ public class QueueTools
 	}
 
 	[McpServerTool(Name = "get_queue", ReadOnly = true, Idempotent = true)]
-	[Description("Lists encode queue items in processing order with their status and progress, one page at a time.")]
+	[Description("Lists encode queue items in processing order with their status and progress, one page at a time. Each item says which runner is encoding it or last encoded it (runnerName) and, for failed items, why (lastError); get_logs with jobId = the item's id has the full logs.")]
 	public async Task<IReadOnlyList<McpQueueItemSummary>> GetQueueAsync(
 		[Description("Include items that were cleared from the queue view.")] bool includeArchived = false,
 		[Description("Number of items to skip (for paging).")] int skip = 0,
@@ -112,6 +112,10 @@ public class QueueTools
 			CreatedAt = i.CreatedAt,
 			CreatedBy = i.CreatedBy,
 			CreatedVia = i.CreatedVia,
+			RunnerName = i.RunnerName,
+			StartedAt = i.StartedAt,
+			CompletedAt = i.CompletedAt,
+			LastError = i.LastError,
 		}).ToList();
 	}
 
