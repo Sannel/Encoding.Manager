@@ -74,7 +74,7 @@ dotnet run --project src/Sannel.Encoding.Manager.Web -- decrypt AzureAd:ClientSe
 dotnet run --project src/Sannel.Encoding.Manager.Web -- decrypt --all                  # every encrypted value
 ```
 
-The app's ASP.NET Data Protection keys (Jellyfin API keys / SFTP passwords in the database, sign-in cookies, runner credentials) are persisted to the same `config/keys/` folder (`ConfigProtector.KeyDirectory`, or `DataProtection:KeyPath`), so they survive container updates. Never call `AddDataProtection` elsewhere or store new secrets with a different key location.
+The app's ASP.NET Data Protection keys (Jellyfin API keys / SFTP passwords in the database, sign-in cookies, runner credentials) are persisted to the same `config/keys/` folder (`ConfigProtector.KeyDirectory`, or `DataProtection:KeyPath`), so they survive container updates. The server image sets `DataProtection__KeyPath=/app/keys`, its own volume (`./keys` in the compose examples), because the mounted `/app/config` is often not writable by the container user. Never call `AddDataProtection` elsewhere or store new secrets with a different key location.
 
 ## Jellyfin
 

@@ -60,6 +60,9 @@ services:
       # environment variables above, so its values win. "enc:" values from `podman compose run --rm server configure`
       # are decrypted with the key ring the configure command writes to config/keys/.
       - ./config:/app/config:Z
+      # Encryption keys for the Jellyfin API keys / SFTP passwords stored in the database and sign-in cookies. Must be
+      # writable by the container user; back it up (losing it means re-entering the Jellyfin credentials).
+      - ./keys:/app/keys:Z
     depends_on:
       db:
         condition: service_healthy

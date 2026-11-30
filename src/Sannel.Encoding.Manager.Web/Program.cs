@@ -185,7 +185,8 @@ builder.Services.AddSingleton<IFilesystemService, FilesystemService>();
 // Data Protection: Jellyfin API keys / SFTP passwords in the database, sign-in cookies and runner credentials are
 // encrypted with these keys. Without an explicit location ASP.NET Core keeps them inside the process or container,
 // so every container update made the stored secrets unreadable. They live with the configure key ring
-// (config/keys/, mounted in the container examples) unless DataProtection:KeyPath says otherwise.
+// (config/keys/) unless DataProtection:KeyPath says otherwise; the container image sets it to /app/keys (its own volume) because
+// the mounted config folder is usually not writable by the container's app user.
 var dataProtectionKeyPath = builder.Configuration["DataProtection:KeyPath"];
 builder.Services.AddDataProtection()
     .SetApplicationName("Sannel.Encoding.Manager.Web")
