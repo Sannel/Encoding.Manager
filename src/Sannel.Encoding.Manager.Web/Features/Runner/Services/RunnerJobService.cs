@@ -204,7 +204,7 @@ public class RunnerJobService : IRunnerJobService
 		if (string.IsNullOrWhiteSpace(selectedTemplate))
 		{
 			selectedTemplate = isMovieJob
-				? "Movies/{MovieName} ({MovieYear})/{MovieName} - {Resolution}"
+				? Sannel.Encoding.Manager.Web.Features.Settings.Entities.AppSettings.DefaultMovieTrackDestinationTemplate
 				: "{TVDBShow}/Season {SeasonNumber}/{EpisodeName}";
 		}
 
@@ -218,6 +218,7 @@ public class RunnerJobService : IRunnerJobService
 			Mode = nextItem.Mode,
 			TvdbShowName = nextItem.TvdbShowName,
 			TvdbId = nextItem.TvdbId,
+			ImdbId = isMovieJob ? nextItem.ImdbId : null,
 			AudioDefault = nextItem.AudioDefault,
 			TracksJson = nextItem.TracksJson,
 			PresetMap = presetMap,

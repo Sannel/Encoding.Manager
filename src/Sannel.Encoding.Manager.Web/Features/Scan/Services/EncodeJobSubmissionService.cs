@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Sannel.Encoding.Manager.Web.Features.Omdb.Services;
 using Sannel.Encoding.Manager.Web.Features.Queue.Entities;
 using Sannel.Encoding.Manager.Web.Features.Queue.Services;
 using Sannel.Encoding.Manager.Web.Features.Scan.Dto;
@@ -28,6 +29,16 @@ public class EncodeJobSubmissionService : IEncodeJobSubmissionService
 			return EncodeJobSubmissionResult.Rejected("No tracks to queue — all track names are empty.", skipped);
 		}
 
+		if (!ImdbIdFormat.TryNormalize(submission.ImdbId, out var imdbId))
+		{
+			return EncodeJobSubmissionResult.Rejected(ImdbIdFormat.InvalidMessage, skipped);
+		}
+
+		if (imdbId is not null && submission.TvdbId is not null and not 0)
+		{
+			return EncodeJobSubmissionResult.Rejected("An IMDb id can only be set on movie jobs, not on TV jobs (TVDB series set).", skipped);
+		}
+
 		// A track's own preset (per-track choice, e.g. Decomb for an interlaced extra) wins; the rest use the job preset.
 		foreach (var track in toAdd)
 		{
@@ -43,6 +54,7 @@ public class EncodeJobSubmissionService : IEncodeJobSubmissionService
 			Mode = submission.Mode,
 			TvdbShowName = submission.TvdbShowName,
 			TvdbId = submission.TvdbId,
+			ImdbId = imdbId,
 			TracksJson = JsonSerializer.Serialize(toAdd),
 			AudioDefault = settings.AudioDefault,
 			CreatedBy = submission.CreatedBy,

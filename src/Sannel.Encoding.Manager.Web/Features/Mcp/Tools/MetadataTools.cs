@@ -106,7 +106,7 @@ public class MetadataTools
 	}
 
 	[McpServerTool(Name = "omdb_search_movie", ReadOnly = true, Idempotent = true)]
-	[Description("Searches OMDb for a movie by title and returns its title, year and genres (first match).")]
+	[Description("Searches OMDb for a movie by title and returns its imdbId, title, year, plot and genres (first match). Pass imdbId and year to queue_encode_job (imdbId, movieYear). The first match is the most popular title, so check the year; use omdb_search_movies when it may be a remake or a similar title.")]
 	public async Task<OmdbMovie> SearchMovieAsync(
 		[Description("Movie title to search for.")] string title,
 		CancellationToken ct = default)

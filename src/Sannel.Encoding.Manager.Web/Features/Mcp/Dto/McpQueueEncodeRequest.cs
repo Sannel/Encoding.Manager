@@ -27,5 +27,11 @@ public class McpQueueEncodeRequest
 	/// <summary>Movie release year, applied to every track.</summary>
 	public string? MovieYear { get; set; }
 
+	/// <summary>
+	/// Movie IMDb id from OMDb (e.g. "tt10999120"); tags the movie folder with [imdbid-…] so Jellyfin matches it
+	/// exactly. Movies only — not allowed with <see cref="TvdbSeriesId"/>.
+	/// </summary>
+	public string? ImdbId { get; set; }
+
 	public List<McpQueueTrack> Tracks { get; set; } = [];
 }

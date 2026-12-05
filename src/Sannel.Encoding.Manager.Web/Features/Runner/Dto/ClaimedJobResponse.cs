@@ -9,6 +9,9 @@ public class ClaimedJobResponse
 	public string Mode { get; set; } = string.Empty;
 	public string? TvdbShowName { get; set; }
 	public int? TvdbId { get; set; }
+
+	/// <summary>IMDb id of a movie job (e.g. "tt10999120"); expands {IMDBID} in the movie template. Null when not set.</summary>
+	public string? ImdbId { get; set; }
 	public string AudioDefault { get; set; } = string.Empty;
 	public string TracksJson { get; set; } = "[]";
 

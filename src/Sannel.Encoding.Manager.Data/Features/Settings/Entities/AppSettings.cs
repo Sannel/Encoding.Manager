@@ -19,15 +19,26 @@ public class AppSettings
 		@"{TVDBShow}\Season {SeasonNumber}\{EpisodeName}";
 
 	/// <summary>
-	/// Output file path template for movies. Supported variables:
-	/// {SourceDisk}, {MovieName}, {MovieYear}, {Resolution}.
-	///
-	/// {MovieName} expands to the movie title from OMDb.
-	/// {MovieYear} expands to the release year from OMDb.
-	/// {Resolution} expands to "1080p", "720p", "480p", "4k", etc. (auto-detected or manually selected).
+	/// Default movie template: a Jellyfin-friendly <c>Title (Year) [imdbid-tt…]</c> folder holding
+	/// <c>Title (Year) - Resolution.mkv</c> files. Empty groups such as <c>()</c> and <c>[imdbid-]</c> are dropped
+	/// when the year or IMDb id is not known.
 	/// </summary>
-	public string MovieTrackDestinationTemplate { get; set; } =
-		@"Movies\{MovieName} ({MovieYear})\{MovieName} - {Resolution}";
+	public const string DefaultMovieTrackDestinationTemplate =
+		"Movies/{MovieTitle} ({MovieYear}) [imdbid-{IMDBID}]/{MovieName} ({MovieYear}) - {Resolution}";
+
+	/// <summary>
+	/// Output file path template for movies. Supported variables:
+	/// {SourceDisk}, {MovieName}, {MovieTitle}, {MovieYear}, {IMDBID}, {Resolution}.
+	///
+	/// {MovieName} expands to the track's output name (the movie title, or an extra's name).
+	/// {MovieTitle} expands to the job's movie title, shared by every track of a job with an IMDb id so extras
+	/// land in the movie's folder; without an IMDb id it is the same as {MovieName}.
+	/// {MovieYear} expands to the release year from OMDb.
+	/// {IMDBID} expands to the IMDb id (e.g. "tt10999120").
+	/// {Resolution} expands to "1080p", "720p", "480p", "4k", etc. (auto-detected or manually selected).
+	/// Empty <c>()</c>, <c>[]</c> and <c>[imdbid-]</c> groups and dangling " - " separators are removed.
+	/// </summary>
+	public string MovieTrackDestinationTemplate { get; set; } = DefaultMovieTrackDestinationTemplate;
 
 
 	/// <summary>

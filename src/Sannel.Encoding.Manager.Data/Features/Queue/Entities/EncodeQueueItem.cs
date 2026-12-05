@@ -22,6 +22,12 @@ public class EncodeQueueItem
 	/// <summary>TVDB series ID used for template variable expansion.</summary>
 	public int? TvdbId { get; set; }
 
+	/// <summary>
+	/// IMDb id of the movie (e.g. "tt10999120"), used to tag the movie folder with <c>[imdbid-…]</c> so Jellyfin
+	/// identifies it exactly. Null for TV jobs and for movie jobs queued without one.
+	/// </summary>
+	public string? ImdbId { get; set; }
+
 	/// <summary>"Opus" or "Aac".</summary>
 	public string AudioDefault { get; set; } = "Opus";
 

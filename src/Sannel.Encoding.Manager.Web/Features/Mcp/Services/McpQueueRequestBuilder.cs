@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using Sannel.Encoding.Manager.Web.Features.Filesystem.Services;
 using Sannel.Encoding.Manager.Web.Features.Mcp.Dto;
 using Sannel.Encoding.Manager.Web.Features.Mcp.Options;
+using Sannel.Encoding.Manager.Web.Features.Omdb.Services;
 using Sannel.Encoding.Manager.Web.Features.Queue.Dto;
 using Sannel.Encoding.Manager.Web.Features.Queue.Services;
 using Sannel.Encoding.Manager.Web.Features.Scan.Dto;
@@ -126,6 +127,7 @@ public partial class McpQueueRequestBuilder
 			PresetLabel = string.IsNullOrWhiteSpace(request.PresetLabel) ? null : request.PresetLabel.Trim(),
 			TvdbId = request.TvdbSeriesId,
 			TvdbShowName = showName,
+			ImdbId = ImdbIdFormat.TryNormalize(request.ImdbId, out var imdbId) ? imdbId : null,
 			Tracks = tracks,
 			CreatedBy = createdBy,
 			CreatedByObjectId = createdByObjectId,
@@ -294,6 +296,15 @@ public partial class McpQueueRequestBuilder
 		if (!string.IsNullOrWhiteSpace(request.MovieYear) && !YearRegex().IsMatch(request.MovieYear.Trim()))
 		{
 			errors.Add("movieYear must be a four-digit year.");
+		}
+
+		if (!ImdbIdFormat.TryNormalize(request.ImdbId, out var imdbId))
+		{
+			errors.Add(ImdbIdFormat.InvalidMessage);
+		}
+		else if (imdbId is not null && request.TvdbSeriesId is not null)
+		{
+			errors.Add("imdbId is for movies only; do not set it together with tvdbSeriesId.");
 		}
 
 		var resolutions = ResolutionDetector.GetAvailableResolutions();

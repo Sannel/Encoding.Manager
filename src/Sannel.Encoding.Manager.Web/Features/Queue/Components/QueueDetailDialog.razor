@@ -43,6 +43,32 @@
 			}
 		</MudStack>
 
+		@if (!string.IsNullOrEmpty(Item.TvdbShowName) || !string.IsNullOrEmpty(Item.ImdbId) || !string.IsNullOrEmpty(MovieYear))
+		{
+			<MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1" Class="mb-4">
+				<MudIcon Icon="@Icons.Material.Filled.Movie" Size="Size.Small" Class="mr-1" />
+				@if (!string.IsNullOrEmpty(Item.TvdbShowName))
+				{
+					<MudText Typo="Typo.body2">
+						<strong>@Item.TvdbShowName</strong>
+						@if (Item.TvdbId is { } tvdbId and not 0)
+						{
+							<span style="opacity:.65;"> · TVDB @tvdbId</span>
+						}
+					</MudText>
+				}
+				@if (!string.IsNullOrEmpty(MovieYear))
+				{
+					<MudText Typo="Typo.body2">Year <strong>@MovieYear</strong></MudText>
+				}
+				@if (!string.IsNullOrEmpty(Item.ImdbId))
+				{
+					<MudText Typo="Typo.body2" Style="opacity:.65;">·</MudText>
+					<MudLink Href="@($"https://www.imdb.com/title/{Item.ImdbId}/")" Target="_blank" Typo="Typo.body2">IMDb @Item.ImdbId</MudLink>
+				}
+			</MudStack>
+		}
+
 		@if (Pages.QueuePage.RunnerLabel(Item) is { } runnerLabel)
 		{
 			<MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1" Class="mb-4">

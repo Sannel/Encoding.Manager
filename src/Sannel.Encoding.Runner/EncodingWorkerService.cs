@@ -1,6 +1,5 @@
 using System.Net.Http.Headers;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Microsoft.Extensions.Options;
 using Renci.SshNet;
 using Sannel.Encoding.Manager.HandBrake;
@@ -16,6 +15,7 @@ public class EncodingWorkerService : BackgroundService
 	private readonly IRunnerApiClient _api;
 	private readonly IHandBrakeService _handBrake;
 	private readonly PathNormalizer _pathNormalizer;
+	private readonly OutputPathBuilder _outputPathBuilder;
 	private readonly RunnerOptions _runnerOptions;
 	private readonly FilesystemOptions _fsOptions;
 	private readonly IHttpClientFactory _httpClientFactory;
@@ -35,6 +35,7 @@ public class EncodingWorkerService : BackgroundService
 		_api = api;
 		_handBrake = handBrake;
 		_pathNormalizer = pathNormalizer;
+		_outputPathBuilder = new OutputPathBuilder(pathNormalizer);
 		_runnerOptions = runnerOptions.Value;
 		_fsOptions = fsOptions.Value;
 		_httpClientFactory = httpClientFactory;
@@ -307,7 +308,7 @@ public class EncodingWorkerService : BackgroundService
 				// Resolve base output path.
 				var baseOutputPath = isJellyfinUploadJob
 					? ResolveJellyfinTempOutputPath(job, track, i, tracks.Count)
-					: ResolveOutputPath(job, track, rootLookup);
+					: _outputPathBuilder.Build(job, track, tracks, rootLookup);
 
 				var angleCount = Math.Max(1, titleInfo.AngleCount);
 
@@ -578,57 +579,6 @@ public class EncodingWorkerService : BackgroundService
 		return _pathNormalizer.CombineWithRoot(rootPath, preset.RelativePath);
 	}
 
-	private string ResolveOutputPath(
-		ClaimedJobResponse job,
-		EncodeTrackConfig track,
-		Dictionary<string, string> rootLookup)
-	{
-		var sourceDisk = Path.GetFileName(
-			job.DiscPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar, '/'))
-			?? job.DiscPath;
-
-		var variables = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-		{
-			["{TVDBShow}"] = job.TvdbShowName ?? "Unknown",
-			["{ShowName}"] = job.TvdbShowName ?? "Unknown",
-			["{MovieName}"] = track.OutputName ?? "Unknown",
-			["{TVDBID}"] = job.TvdbId?.ToString() ?? string.Empty,
-			["{SourceDisk}"] = sourceDisk,
-			["{EpisodeName}"] = BuildEpisodeName(track),
-			["{OutputName}"] = track.OutputName ?? string.Empty,
-			["{SeasonNumber}"] = (track.SeasonNumber ?? 0).ToString("D2"),
-			["{EpisodeNumber}"] = (track.EpisodeNumber ?? 0).ToString("D2"),
-			["{TitleNumber}"] = track.TitleNumber.ToString("D2"),
-			["{MovieYear}"] = ResolveMovieYear(track),
-			["{Resolution}"] = track.Resolution ?? string.Empty
-		};
-
-		var destRoot = string.Empty;
-		if (!string.IsNullOrWhiteSpace(job.TrackDestinationRoot)
-			&& rootLookup.TryGetValue(job.TrackDestinationRoot, out var root))
-		{
-			destRoot = root;
-		}
-
-		var expanded = _pathNormalizer.ExpandTemplate(job.TrackDestinationTemplate, variables, destRoot);
-
-		if (string.IsNullOrWhiteSpace(Path.GetFileNameWithoutExtension(expanded)))
-		{
-			var fallbackName = string.IsNullOrWhiteSpace(track.OutputName)
-				? $"Title {track.TitleNumber:D2}"
-				: _pathNormalizer.SanitizeSegment(track.OutputName);
-			expanded = Path.Combine(expanded.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), fallbackName);
-		}
-
-		// Ensure the output path always ends with .mkv
-		if (!expanded.EndsWith(".mkv", StringComparison.OrdinalIgnoreCase))
-		{
-			expanded += ".mkv";
-		}
-
-		return expanded;
-	}
-
 	private static string BuildAngleOutputPath(string outputPath, int angleIndex, int angleCount)
 	{
 		if (angleCount <= 1)
@@ -639,56 +589,6 @@ public class EncodingWorkerService : BackgroundService
 		var ext = Path.GetExtension(outputPath);
 		var withoutExt = outputPath[..^ext.Length];
 		return $"{withoutExt} - a{angleIndex + 1}{ext}";
-	}
-
-	private static string ResolveMovieYear(EncodeTrackConfig track)
-	{
-		if (!string.IsNullOrWhiteSpace(track.MovieYear))
-		{
-			return track.MovieYear.Trim();
-		}
-
-		var candidates = new[] { track.OutputName, track.SourceRelativePath };
-		foreach (var candidate in candidates)
-		{
-			if (string.IsNullOrWhiteSpace(candidate))
-			{
-				continue;
-			}
-
-			var match = Regex.Match(candidate, @"(?<!\d)(19\d{2}|20\d{2})(?!\d)");
-			if (match.Success)
-			{
-				return match.Value;
-			}
-		}
-
-		return "Unknown";
-	}
-
-	private static string BuildEpisodeName(EncodeTrackConfig track)
-	{
-		var hasSeason = track.SeasonNumber.HasValue;
-		var hasEpisode = track.EpisodeNumber.HasValue && track.EpisodeNumber.Value > 0;
-		var hasName = !string.IsNullOrWhiteSpace(track.OutputName);
-
-		if (hasSeason && hasEpisode)
-		{
-			var prefix = $"s{track.SeasonNumber!.Value:D2}e{track.EpisodeNumber!.Value:D2}";
-			return hasName ? $"{prefix} - {track.OutputName}" : prefix;
-		}
-
-		if (hasName)
-		{
-			return track.OutputName;
-		}
-
-		if (track.StartChapter.HasValue && track.EndChapter.HasValue)
-		{
-			return $"Title {track.TitleNumber} Ch {track.StartChapter}-{track.EndChapter}";
-		}
-
-		return $"Title {track.TitleNumber}";
 	}
 
 	private static string BuildSanitizedCommand(HandBrakeJob job, Dictionary<string, string> rootLookup)

@@ -40,6 +40,10 @@ public partial class QueueDetailDialog : ComponentBase
 
 	private IReadOnlyList<EncodingPreset> _presets = [];
 	private List<EncodeTrackConfig> _tracks = [];
+
+	/// <summary>The movie year of the job's tracks, when set.</summary>
+	private string? MovieYear =>
+		this._tracks.Select(t => t.MovieYear).FirstOrDefault(y => !string.IsNullOrWhiteSpace(y));
 	private List<string> _encodingCommands = [];
 	private string _discRootLabel = string.Empty;
 	private string _discRelativePath = string.Empty;

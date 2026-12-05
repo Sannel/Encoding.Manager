@@ -22,6 +22,9 @@ public class McpQueueItemSummary
 
 	public string? TvdbShowName { get; init; }
 
+	/// <summary>The movie's IMDb id, when one was set.</summary>
+	public string? ImdbId { get; init; }
+
 	public required DateTimeOffset CreatedAt { get; init; }
 
 	public string? CreatedBy { get; init; }

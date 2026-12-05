@@ -19,7 +19,9 @@ public static class McpServerInstructions
 		4. Names: TV → tvdb_list_cached_series, or tvdb_search_series to find the seriesId by name, then
 		   tvdb_get_episodes (episode name = outputName, plus seasonNumber and episodeNumber). Movies → omdb_search_movies
 		   (list of matches; omdb_get_movie for details by imdbId) or omdb_search_movie (first match) — title = outputName,
-		   year = movieYear, resolution per track from scan_disc's detectedResolution.
+		   year = movieYear, imdbId = imdbId (always pass it: the folder gets [imdbid-tt…] so Jellyfin matches the exact
+		   movie, not a remake or a similar title), resolution per track from scan_disc's detectedResolution. Check the
+		   year against the disc; the first match is the most popular title, not necessarily this one.
 		5. Presets: every title / file has a recommendedPreset from its interlace verdict (DVD titles are always interlaced;
 		   Blu-ray titles and files are checked one by one — extras are often interlaced while the feature is not). Use it
 		   per track (tracks[].presetLabel) when they differ, or as the job presetLabel when all agree. Only use another
