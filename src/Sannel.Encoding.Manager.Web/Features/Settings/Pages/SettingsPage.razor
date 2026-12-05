@@ -1,6 +1,7 @@
 @page "/settings"
 @rendermode InteractiveServer
 @using Sannel.Encoding.Manager.Web.Features.Settings.Dto
+@using Sannel.Encoding.Manager.Web.Features.Settings.Entities
 
 <PageTitle>Settings</PageTitle>
 
@@ -73,22 +74,29 @@ else
 					<MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Outlined"
 						OnClick="@(() => AppendToMovieTemplate("{MovieName}"))">{MovieName}</MudChip>
 					<MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Outlined"
+						OnClick="@(() => AppendToMovieTemplate("{MovieTitle}"))">{MovieTitle}</MudChip>
+					<MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Outlined"
 						OnClick="@(() => AppendToMovieTemplate("{MovieYear}"))">{MovieYear}</MudChip>
+					<MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Outlined"
+						OnClick="@(() => AppendToMovieTemplate("{IMDBID}"))">{IMDBID}</MudChip>
 					<MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Outlined"
 						OnClick="@(() => AppendToMovieTemplate("{Resolution}"))">{Resolution}</MudChip>
 				</MudStack>
 				<MudAlert Severity="Severity.Info" Dense="true" Class="mb-3" NoIcon="false">
 					<MudText Typo="Typo.caption">
-						<strong>{MovieName}</strong> &rarr; <em>The Matrix</em> &nbsp;|&nbsp;
+						<strong>{MovieName}</strong> &rarr; <em>The Matrix</em> (the track's name; an extra's own name) &nbsp;|&nbsp;
+						<strong>{MovieTitle}</strong> &rarr; the job's movie title, shared by its extras when an IMDb id is set &nbsp;|&nbsp;
 						<strong>{MovieYear}</strong> &rarr; <em>1999</em> &nbsp;|&nbsp;
-						<strong>{Resolution}</strong> &rarr; <em>1080p</em> or <em>720p</em> (auto-detected or manually selected)
+						<strong>{IMDBID}</strong> &rarr; <em>tt0133093</em> &nbsp;|&nbsp;
+						<strong>{Resolution}</strong> &rarr; <em>1080p</em> or <em>720p</em> (auto-detected or manually selected).
+						Empty <em>()</em> and <em>[imdbid-]</em> groups are dropped when the year or IMDb id is unknown.
 					</MudText>
 				</MudAlert>
 				<MudTextField @bind-Value="_movieTrackDestinationTemplate"
 					Label="Template"
 					Variant="Variant.Outlined"
 					FullWidth="true"
-					Placeholder=@("Movies\\{MovieName} ({MovieYear})\\{Resolution}") />
+					Placeholder="@AppSettings.DefaultMovieTrackDestinationTemplate" />
 			</MudCardContent>
 		</MudCard>
 

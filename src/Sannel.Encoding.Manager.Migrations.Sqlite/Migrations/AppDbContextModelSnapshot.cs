@@ -15,7 +15,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261129230549_AddJellyfinMetadataChanges";
+    public override string LastMigrationId => "20261205195548_AddMovieImdbId";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -331,12 +331,19 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("Exception")
                     .HasColumnType("TEXT");
 
+                b.Property<Guid?>("JobId")
+                    .HasColumnType("TEXT");
+
                 b.Property<string>("Level")
                     .IsRequired()
                     .HasColumnType("TEXT");
 
                 b.Property<string>("Message")
                     .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("RunnerName")
+                    .HasMaxLength(200)
                     .HasColumnType("TEXT");
 
                 b.Property<string>("Source")
@@ -347,6 +354,8 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT");
 
                 b.HasKey("Id");
+
+                b.HasIndex("JobId");
 
                 b.HasIndex("Level");
 
@@ -441,6 +450,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("EncodingCommandsJson")
                     .HasColumnType("TEXT");
 
+                b.Property<string>("ImdbId")
+                    .HasColumnType("TEXT");
+
                 b.Property<bool>("IsArchived")
                     .HasColumnType("INTEGER");
 
@@ -460,6 +472,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT");
 
                 b.Property<string>("JellyfinUploadStatus")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("LastError")
                     .HasColumnType("TEXT");
 
                 b.Property<string>("Mode")

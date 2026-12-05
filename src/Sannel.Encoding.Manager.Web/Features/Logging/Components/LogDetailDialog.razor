@@ -13,6 +13,18 @@
 			<MudField Label="Source" Variant="Variant.Outlined">
 				@(Entry.Source ?? "Server")
 			</MudField>
+			@if (!string.IsNullOrWhiteSpace(Entry.RunnerName))
+			{
+				<MudField Label="Runner" Variant="Variant.Outlined">
+					@Entry.RunnerName
+				</MudField>
+			}
+			@if (Entry.JobId is { } jobId)
+			{
+				<MudField Label="Encode job" Variant="Variant.Outlined">
+					<MudLink Href="@($"/logs?jobId={jobId}")">@jobId</MudLink>
+				</MudField>
+			}
 			<MudField Label="Category" Variant="Variant.Outlined">
 				@Entry.Category
 			</MudField>

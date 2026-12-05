@@ -185,7 +185,8 @@ builder.Services.AddSingleton<IFilesystemService, FilesystemService>();
 // Data Protection: Jellyfin API keys / SFTP passwords in the database, sign-in cookies and runner credentials are
 // encrypted with these keys. Without an explicit location ASP.NET Core keeps them inside the process or container,
 // so every container update made the stored secrets unreadable. They live with the configure key ring
-// (config/keys/, mounted in the container examples) unless DataProtection:KeyPath says otherwise.
+// (config/keys/) unless DataProtection:KeyPath says otherwise; the container image sets it to /app/keys (its own volume) because
+// the mounted config folder is usually not writable by the container's app user.
 var dataProtectionKeyPath = builder.Configuration["DataProtection:KeyPath"];
 builder.Services.AddDataProtection()
     .SetApplicationName("Sannel.Encoding.Manager.Web")
@@ -237,6 +238,7 @@ builder.Logging.AddDBLogProvider();
 builder.Services.Configure<QueueOptions>(builder.Configuration.GetSection("Queue"));
 builder.Services.AddSingleton<QueueChangeNotifier>();
 builder.Services.AddScoped<IEncodeQueueService, EncodeQueueService>();
+builder.Services.AddScoped<Sannel.Encoding.Manager.Web.Features.Logging.Services.ILogQueryService, Sannel.Encoding.Manager.Web.Features.Logging.Services.LogQueryService>();
 builder.Services.AddScoped<IPresetService, PresetService>();
 
 // Disc work queue: scans, menu inspections and interlace probes run one disc at a time, one item at a time
@@ -349,7 +351,8 @@ if (mcpOptions.Enabled)
         .WithTools<PresetTools>(mcpJson)
         .WithTools<QueueTools>(mcpJson)
         .WithTools<DiscMenuTools>(mcpJson)
-        .WithTools<JellyfinTools>(mcpJson);
+        .WithTools<JellyfinTools>(mcpJson)
+        .WithTools<LogTools>(mcpJson);
 }
 
 var app = builder.Build();

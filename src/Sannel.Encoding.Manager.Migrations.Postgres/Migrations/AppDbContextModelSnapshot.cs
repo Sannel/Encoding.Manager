@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261129230551_AddJellyfinMetadataChanges";
+    public override string LastMigrationId => "20261205195551_AddMovieImdbId";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -338,6 +338,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("Exception")
                     .HasColumnType("text");
 
+                b.Property<Guid?>("JobId")
+                    .HasColumnType("uuid");
+
                 b.Property<string>("Level")
                     .IsRequired()
                     .HasColumnType("text");
@@ -345,6 +348,10 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("Message")
                     .IsRequired()
                     .HasColumnType("text");
+
+                b.Property<string>("RunnerName")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)");
 
                 b.Property<string>("Source")
                     .HasColumnType("text");
@@ -354,6 +361,8 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(48)");
 
                 b.HasKey("Id");
+
+                b.HasIndex("JobId");
 
                 b.HasIndex("Level");
 
@@ -448,6 +457,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("EncodingCommandsJson")
                     .HasColumnType("text");
 
+                b.Property<string>("ImdbId")
+                    .HasColumnType("text");
+
                 b.Property<bool>("IsArchived")
                     .HasColumnType("boolean");
 
@@ -467,6 +479,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid");
 
                 b.Property<string>("JellyfinUploadStatus")
+                    .HasColumnType("text");
+
+                b.Property<string>("LastError")
                     .HasColumnType("text");
 
                 b.Property<string>("Mode")

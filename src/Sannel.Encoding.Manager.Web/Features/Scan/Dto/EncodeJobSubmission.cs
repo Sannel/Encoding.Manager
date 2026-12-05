@@ -27,6 +27,9 @@ public class EncodeJobSubmission
 
 	public string? TvdbShowName { get; init; }
 
+	/// <summary>IMDb id for a movie job (e.g. "tt10999120"). Blank means none; not allowed with <see cref="TvdbId"/>.</summary>
+	public string? ImdbId { get; init; }
+
 	public required IReadOnlyList<EncodeTrackConfig> Tracks { get; init; }
 
 	/// <summary>Display name of the creating user.</summary>

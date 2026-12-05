@@ -171,5 +171,66 @@ public sealed class McpQueueRequestBuilderTests : IDisposable
 		Assert.Contains(errors, e => e.StartsWith("tracks[1]: presetLabel", StringComparison.Ordinal));
 	}
 
+	private static McpQueueEncodeRequest MovieFileRequest(string? imdbId, int? tvdbSeriesId = null) => new()
+	{
+		Root = "T",
+		Path = "Show/Season1/ep1.mkv",
+		Selection = "file",
+		MovieYear = "2022",
+		ImdbId = imdbId,
+		TvdbSeriesId = tvdbSeriesId,
+		Tracks = [new McpQueueTrack { OutputName = "Spirited", Resolution = "1080p" }],
+	};
+
+	[Theory]
+	[InlineData("tt10999120", "tt10999120")]
+	[InlineData("  tt0133093 ", "tt0133093")]
+	[InlineData("", null)]
+	[InlineData("   ", null)]
+	[InlineData(null, null)]
+	public async Task Movie_ImdbId_IsTrimmedAndBlankBecomesNull(string? imdbId, string? expected)
+	{
+		var (submission, errors) = await this._builder.BuildAsync(MovieFileRequest(imdbId), null, null, CancellationToken.None);
+
+		Assert.Empty(errors);
+		Assert.Equal(expected, submission!.ImdbId);
+	}
+
+	[Theory]
+	[InlineData("10999120")]
+	[InlineData("TT10999120")]
+	[InlineData("tt")]
+	[InlineData("tt12a")]
+	[InlineData("nm0000206")]
+	[InlineData("tt 123")]
+	public async Task Movie_InvalidImdbId_IsRejected(string imdbId)
+	{
+		var (submission, errors) = await this._builder.BuildAsync(MovieFileRequest(imdbId), null, null, CancellationToken.None);
+
+		Assert.Null(submission);
+		Assert.Contains(errors, e => e.StartsWith("imdbId must", StringComparison.Ordinal));
+	}
+
+	[Fact]
+	public async Task Tv_WithImdbId_IsRejected()
+	{
+		var (submission, errors) = await this._builder.BuildAsync(MovieFileRequest("tt10999120", tvdbSeriesId: 71326), null, null, CancellationToken.None);
+
+		Assert.Null(submission);
+		Assert.Contains(errors, e => e.Contains("imdbId is for movies only", StringComparison.Ordinal));
+	}
+
+	[Fact]
+	public async Task Tv_WithoutImdbId_IsAccepted()
+	{
+		this._tvdb.GetSeriesNameAsync(71326, Arg.Any<CancellationToken>()).Returns("Red Dwarf");
+
+		var (submission, errors) = await this._builder.BuildAsync(MovieFileRequest(null, tvdbSeriesId: 71326), null, null, CancellationToken.None);
+
+		Assert.Empty(errors);
+		Assert.Null(submission!.ImdbId);
+		Assert.Equal("Red Dwarf", submission.TvdbShowName);
+	}
+
 	public void Dispose() => Directory.Delete(this._root, recursive: true);
 }

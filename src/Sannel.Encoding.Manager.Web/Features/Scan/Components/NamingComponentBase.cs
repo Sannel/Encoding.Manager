@@ -88,6 +88,13 @@ public abstract class NamingComponentBase : ComponentBase, IDisposable
 	protected string? _movieYear;
 	protected string? _movieGenres;
 
+	/// <summary>IMDb id of the movie (filled from OMDb, editable). Blank means none.</summary>
+	protected string? _imdbId;
+
+	/// <summary>Field validation for the IMDb id box: null when blank or valid.</summary>
+	protected static string? ValidateImdbId(string? value) =>
+		ImdbIdFormat.TryNormalize(value, out _) ? null : ImdbIdFormat.InvalidMessage;
+
 	/// <summary>Available HandBrake presets loaded from the database.</summary>
 	protected IReadOnlyList<EncodingPreset> _presets = [];
 
@@ -147,6 +154,7 @@ public abstract class NamingComponentBase : ComponentBase, IDisposable
 			PresetLabel = this._selectedPresetLabel,
 			TvdbShowName = this._seriesName,
 			TvdbId = tvdbId,
+			ImdbId = this._imdbId,
 			Tracks = tracks,
 			CreatedBy = UserIdentity.GetDisplayName(user),
 			CreatedByObjectId = UserIdentity.GetObjectId(user),
@@ -248,6 +256,7 @@ public abstract class NamingComponentBase : ComponentBase, IDisposable
 				this._movieName = null;
 				this._movieYear = null;
 				this._movieGenres = null;
+				this._imdbId = null;
 				return;
 			}
 
@@ -255,6 +264,7 @@ public abstract class NamingComponentBase : ComponentBase, IDisposable
 			this._movieName = movie.Title;
 			this._movieYear = movie.Year;
 			this._movieGenres = movie.Genres;
+			this._imdbId = movie.ImdbId;
 
 			this.Snackbar.Add($"Loaded '{movie.Title}' ({movie.Year}) from OMDb.", Severity.Success);
 		}
@@ -264,6 +274,7 @@ public abstract class NamingComponentBase : ComponentBase, IDisposable
 			this._movieName = null;
 			this._movieYear = null;
 			this._movieGenres = null;
+			this._imdbId = null;
 		}
 		finally
 		{
@@ -502,12 +513,14 @@ public abstract class NamingComponentBase : ComponentBase, IDisposable
 				this._movieName = null;
 				this._movieYear = null;
 				this._movieGenres = null;
+				this._imdbId = null;
 				return;
 			}
 
 			this._movieName = movie.Title;
 			this._movieYear = movie.Year;
 			this._movieGenres = movie.Genres;
+			this._imdbId = movie.ImdbId;
 
 			this.Snackbar.Add($"Loaded '{movie.Title}' ({movie.Year}) from OMDb.", Severity.Success);
 		}
@@ -517,6 +530,7 @@ public abstract class NamingComponentBase : ComponentBase, IDisposable
 			this._movieName = null;
 			this._movieYear = null;
 			this._movieGenres = null;
+			this._imdbId = null;
 		}
 		finally
 		{

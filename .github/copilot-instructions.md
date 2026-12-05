@@ -74,7 +74,7 @@ dotnet run --project src/Sannel.Encoding.Manager.Web -- decrypt AzureAd:ClientSe
 dotnet run --project src/Sannel.Encoding.Manager.Web -- decrypt --all                  # every encrypted value
 ```
 
-The app's ASP.NET Data Protection keys (Jellyfin API keys / SFTP passwords in the database, sign-in cookies, runner credentials) are persisted to the same `config/keys/` folder (`ConfigProtector.KeyDirectory`, or `DataProtection:KeyPath`), so they survive container updates. Never call `AddDataProtection` elsewhere or store new secrets with a different key location.
+The app's ASP.NET Data Protection keys (Jellyfin API keys / SFTP passwords in the database, sign-in cookies, runner credentials) are persisted to the same `config/keys/` folder (`ConfigProtector.KeyDirectory`, or `DataProtection:KeyPath`), so they survive container updates. The server image sets `DataProtection__KeyPath=/app/keys`, its own volume (`./keys` in the compose examples), because the mounted `/app/config` is often not writable by the container user. Never call `AddDataProtection` elsewhere or store new secrets with a different key location.
 
 ## Jellyfin
 
@@ -88,6 +88,10 @@ The app's ASP.NET Data Protection keys (Jellyfin API keys / SFTP passwords in th
 Everything that reads a disc — HandBrake scans (`BackgroundScanCoordinator`, used by both the Scan page and MCP), menu inspections (`DiscMenuService`) and ffmpeg interlace probes (`InterlaceService`) — goes through `IDiscWorkQueue` (`Features/DiscWork/`). Only one disc is worked on at a time: discs wait in FIFO order, and the active disc's items (including ones it queues while active, such as a scan's interlace probes) run one at a time before the next disc starts. `DiscWorkQueueWorker` (a hosted service) is the only consumer. Never start disc work with `Task.Run` or call `IHandBrakeService.ScanAsync` directly from the web app; enqueue it, and do not await other queue items from inside a queued item (that deadlocks).
 
 The **Disc Scan Queue** page (`Features/DiscWork/Pages/DiscWorkQueuePage`, `/disc-queue`) updates live: it subscribes to `IDiscWorkQueue.Changed` (raised when an item is queued, starts, finishes or is cancelled) and re-renders, which Blazor Server pushes to the browser over the circuit's SignalR connection. The queue and the page share one process, so no hub is needed. Handlers of `Changed` run on the queue's thread: hop onto the dispatcher with `InvokeAsync` and never block.
+
+## Logs
+
+The server (`DatabaseLoggerProvider`) and every runner (shipped to `api/logs/ingest`) store Warning-and-above entries in `LogEntries`. Each entry records who wrote it (`Source`: "Server" or the runner name), the runner it is about (`RunnerName`) and the encode job it is about (`JobId`). Server entries get these from the `{JobId}` / `{RunnerName}` placeholders of the log message (`LogEntryLinks.FromState`), so name them that way in any log call about a job or runner. Runner entries are tied to the job that runner was working on at the entry's timestamp (`LogEntryLinks.JobAt`). Read logs through `ILogQueryService`; the MCP `get_logs` / `get_log_entry` tools (`LogTools`) and the queue detail dialog use it. A failed job keeps its `RunnerName` and stores the reason in `EncodeQueueItem.LastError`.
 
 ## SignalR
 

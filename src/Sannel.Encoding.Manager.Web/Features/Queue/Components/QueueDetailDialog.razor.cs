@@ -3,6 +3,9 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Options;
 using MudBlazor;
 using Sannel.Encoding.Manager.Web.Features.Filesystem.Options;
+using Sannel.Encoding.Manager.Web.Features.Logging.Dto;
+using Sannel.Encoding.Manager.Web.Features.Logging.Entities;
+using Sannel.Encoding.Manager.Web.Features.Logging.Services;
 using Sannel.Encoding.Manager.Web.Features.Queue.Dto;
 using Sannel.Encoding.Manager.Web.Features.Queue.Entities;
 using Sannel.Encoding.Manager.Web.Features.Queue.Services;
@@ -29,14 +32,26 @@ public partial class QueueDetailDialog : ComponentBase
 	[Inject]
 	private ISnackbar Snackbar { get; set; } = default!;
 
+	[Inject]
+	private ILogQueryService LogQueryService { get; set; } = default!;
+
+	/// <summary>Most log entries the dialog shows for one job; the Logs page (filtered by job) has the rest.</summary>
+	internal const int MaxJobLogs = 100;
+
 	private IReadOnlyList<EncodingPreset> _presets = [];
 	private List<EncodeTrackConfig> _tracks = [];
+
+	/// <summary>The movie year of the job's tracks, when set.</summary>
+	private string? MovieYear =>
+		this._tracks.Select(t => t.MovieYear).FirstOrDefault(y => !string.IsNullOrWhiteSpace(y));
 	private List<string> _encodingCommands = [];
 	private string _discRootLabel = string.Empty;
 	private string _discRelativePath = string.Empty;
 	private string? _globalPresetLabel;
 	private bool _isSaving;
 	private string? _name;
+	private IReadOnlyList<LogEntry> _jobLogs = [];
+	private int _jobLogTotal;
 
 	protected override async Task OnInitializedAsync()
 	{
@@ -52,6 +67,7 @@ public partial class QueueDetailDialog : ComponentBase
 		}
 
 		this.ParseDiscPath(this.Item.DiscPath);
+		await this.LoadJobLogsAsync();
 
 		if (!string.IsNullOrEmpty(this.Item.EncodingCommandsJson))
 		{
@@ -65,6 +81,27 @@ public partial class QueueDetailDialog : ComponentBase
 			}
 		}
 	}
+
+	private async Task LoadJobLogsAsync()
+	{
+		try
+		{
+			var result = await this.LogQueryService.QueryAsync(new LogQuery { JobId = this.Item.Id, Take = MaxJobLogs });
+			this._jobLogs = result.Entries;
+			this._jobLogTotal = result.TotalCount;
+		}
+		catch (Exception ex)
+		{
+			this.Snackbar.Add($"Could not load this job's logs: {ex.Message}", Severity.Warning);
+		}
+	}
+
+	private static Color LevelColor(string level) => level switch
+	{
+		"Warning" => Color.Warning,
+		"Error" or "Critical" => Color.Error,
+		_ => Color.Default,
+	};
 
 	private void ParseDiscPath(string discPath)
 	{

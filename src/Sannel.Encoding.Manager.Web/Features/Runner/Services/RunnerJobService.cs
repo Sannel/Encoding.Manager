@@ -156,6 +156,7 @@ public class RunnerJobService : IRunnerJobService
 				"Job {JobId} was still {Status} on runner {RunnerName} when it started job {NewJobId}; marking it Failed.",
 				item.Id, item.Status, runnerName, nextItem.Id);
 			item.Status = "Failed";
+			item.LastError = $"Abandoned: runner {runnerName} started another job (it probably restarted mid-encode).";
 			item.CompletedAt = now;
 			item.ProgressPercent = null;
 			item.CurrentTrackProgressPercent = null;
@@ -165,6 +166,8 @@ public class RunnerJobService : IRunnerJobService
 		nextItem.Status = "Encoding";
 		nextItem.RunnerName = runnerName;
 		nextItem.StartedAt = now;
+		nextItem.CompletedAt = null;
+		nextItem.LastError = null;
 
 		// Update runner's current job
 		var runner = await ctx.Runners
@@ -201,7 +204,7 @@ public class RunnerJobService : IRunnerJobService
 		if (string.IsNullOrWhiteSpace(selectedTemplate))
 		{
 			selectedTemplate = isMovieJob
-				? "Movies/{MovieName} ({MovieYear})/{MovieName} - {Resolution}"
+				? Sannel.Encoding.Manager.Web.Features.Settings.Entities.AppSettings.DefaultMovieTrackDestinationTemplate
 				: "{TVDBShow}/Season {SeasonNumber}/{EpisodeName}";
 		}
 
@@ -215,6 +218,7 @@ public class RunnerJobService : IRunnerJobService
 			Mode = nextItem.Mode,
 			TvdbShowName = nextItem.TvdbShowName,
 			TvdbId = nextItem.TvdbId,
+			ImdbId = isMovieJob ? nextItem.ImdbId : null,
 			AudioDefault = nextItem.AudioDefault,
 			TracksJson = nextItem.TracksJson,
 			PresetMap = presetMap,
@@ -273,7 +277,8 @@ public class RunnerJobService : IRunnerJobService
 				item.CompletedAt = DateTimeOffset.UtcNow;
 				item.ProgressPercent = null;
 				item.CurrentTrackProgressPercent = null;
-				_logger.LogError("Job {JobId} failed: {Error}", jobId, error);
+				item.LastError = TruncateError(error);
+				_logger.LogError("Job {JobId} failed on runner {RunnerName}: {Error}", jobId, item.RunnerName, error);
 				// Clear runner's current job
 				await ClearRunnerCurrentJobAsync(ctx, item.RunnerName, ct).ConfigureAwait(false);
 				break;
@@ -283,7 +288,7 @@ public class RunnerJobService : IRunnerJobService
 				item.CompletedAt = DateTimeOffset.UtcNow;
 				item.ProgressPercent = null;
 				item.CurrentTrackProgressPercent = null;
-				_logger.LogInformation("Job {JobId} canceled.", jobId);
+				_logger.LogInformation("Job {JobId} canceled on runner {RunnerName}.", jobId, item.RunnerName);
 				await ClearRunnerCurrentJobAsync(ctx, item.RunnerName, ct).ConfigureAwait(false);
 				break;
 
@@ -475,6 +480,14 @@ public class RunnerJobService : IRunnerJobService
 			RemotePath = remotePath
 		};
 	}
+
+	/// <summary>Longest failure reason kept on a queue item; the full text is in the logs.</summary>
+	internal const int MaxErrorLength = 4000;
+
+	internal static string? TruncateError(string? error) =>
+		string.IsNullOrWhiteSpace(error)
+			? null
+			: error.Length <= MaxErrorLength ? error : string.Concat(error.AsSpan(0, MaxErrorLength - 1), "…");
 
 	private sealed class JellyfinRunnerUploadInfo
 	{

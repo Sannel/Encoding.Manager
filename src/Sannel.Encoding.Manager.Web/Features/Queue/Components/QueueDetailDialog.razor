@@ -43,6 +43,65 @@
 			}
 		</MudStack>
 
+		@if (!string.IsNullOrEmpty(Item.TvdbShowName) || !string.IsNullOrEmpty(Item.ImdbId) || !string.IsNullOrEmpty(MovieYear))
+		{
+			<MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1" Class="mb-4">
+				<MudIcon Icon="@Icons.Material.Filled.Movie" Size="Size.Small" Class="mr-1" />
+				@if (!string.IsNullOrEmpty(Item.TvdbShowName))
+				{
+					<MudText Typo="Typo.body2">
+						<strong>@Item.TvdbShowName</strong>
+						@if (Item.TvdbId is { } tvdbId and not 0)
+						{
+							<span style="opacity:.65;"> · TVDB @tvdbId</span>
+						}
+					</MudText>
+				}
+				@if (!string.IsNullOrEmpty(MovieYear))
+				{
+					<MudText Typo="Typo.body2">Year <strong>@MovieYear</strong></MudText>
+				}
+				@if (!string.IsNullOrEmpty(Item.ImdbId))
+				{
+					<MudText Typo="Typo.body2" Style="opacity:.65;">·</MudText>
+					<MudLink Href="@($"https://www.imdb.com/title/{Item.ImdbId}/")" Target="_blank" Typo="Typo.body2">IMDb @Item.ImdbId</MudLink>
+				}
+			</MudStack>
+		}
+
+		@if (Pages.QueuePage.RunnerLabel(Item) is { } runnerLabel)
+		{
+			<MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1" Class="mb-4">
+				<MudIcon Icon="@Icons.Material.Filled.Dns" Size="Size.Small" Class="mr-1" />
+				<MudText Typo="Typo.body2"><strong>@runnerLabel</strong></MudText>
+				@if (Item.StartedAt is { } started)
+				{
+					<MudText Typo="Typo.body2" Style="opacity:.65;">
+						· started @started.ToLocalTime().ToString("g")
+						@if (Item.CompletedAt is { } completed)
+						{
+							@($" · ended {completed.ToLocalTime():g}")
+						}
+					</MudText>
+				}
+			</MudStack>
+		}
+
+		@if (string.Equals(Item.Status, "Failed", StringComparison.OrdinalIgnoreCase))
+		{
+			<MudAlert Severity="Severity.Error" Dense="true" Class="mb-4">
+				<strong>Failed@(string.IsNullOrWhiteSpace(Item.RunnerName) ? "" : $" on {Item.RunnerName}")</strong>
+				@if (!string.IsNullOrWhiteSpace(Item.LastError))
+				{
+					<MudText Typo="Typo.body2" Style="white-space:pre-wrap; word-break:break-word;">@Item.LastError</MudText>
+				}
+				else
+				{
+					<MudText Typo="Typo.body2">No reason was recorded; see the logs below.</MudText>
+				}
+			</MudAlert>
+		}
+
 		@if (_tracks.Count == 0)
 		{
 			<MudAlert Severity="Severity.Info" Dense="true">No tracks found for this item.</MudAlert>
@@ -144,6 +203,52 @@
 					</MudTd>
 				</RowTemplate>
 			</MudTable>
+		}
+		@if (_jobLogTotal > 0)
+		{
+			<MudExpansionPanels Class="mt-4" MultiExpansion="true">
+				<MudExpansionPanel Text="@($"Logs ({_jobLogTotal})")"
+					Expanded="@string.Equals(Item.Status, "Failed", StringComparison.OrdinalIgnoreCase)">
+					<MudTable Items="_jobLogs" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm"
+						Style="max-height:360px; overflow-y:auto;" FixedHeader="true">
+						<HeaderContent>
+							<MudTh>Time</MudTh>
+							<MudTh>Level</MudTh>
+							<MudTh>Runner</MudTh>
+							<MudTh>Message</MudTh>
+						</HeaderContent>
+						<RowTemplate>
+							<MudTd DataLabel="Time">
+								<MudText Typo="Typo.caption" Style="white-space:nowrap;">@context.Timestamp.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")</MudText>
+							</MudTd>
+							<MudTd DataLabel="Level">
+								<MudChip T="string" Size="Size.Small" Color="@LevelColor(context.Level)" Variant="Variant.Filled">@context.Level</MudChip>
+							</MudTd>
+							<MudTd DataLabel="Runner">
+								<MudText Typo="Typo.body2">@(context.RunnerName ?? "—")</MudText>
+								@if (context.Source is { } source && source != context.RunnerName)
+								{
+									<MudText Typo="Typo.caption" Style="opacity:.6;">logged by @source</MudText>
+								}
+							</MudTd>
+							<MudTd DataLabel="Message">
+								<MudText Typo="Typo.body2" Style="white-space:pre-wrap; word-break:break-word;">@context.Message</MudText>
+								@if (!string.IsNullOrWhiteSpace(context.Exception))
+								{
+									<MudText Typo="Typo.caption" Style="font-family:monospace; white-space:pre-wrap; word-break:break-all; opacity:.75;">@context.Exception</MudText>
+								}
+							</MudTd>
+						</RowTemplate>
+					</MudTable>
+					@if (_jobLogTotal > _jobLogs.Count)
+					{
+						<MudText Typo="Typo.caption" Class="mt-2">
+							Showing the newest @_jobLogs.Count of @_jobLogTotal.
+							<MudLink Href="@($"/logs?jobId={Item.Id}")">Open all in Logs</MudLink>
+						</MudText>
+					}
+				</MudExpansionPanel>
+			</MudExpansionPanels>
 		}
 		@if (_encodingCommands.Count > 0)
 		{

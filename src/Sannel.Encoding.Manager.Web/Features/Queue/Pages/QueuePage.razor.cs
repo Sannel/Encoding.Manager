@@ -406,6 +406,28 @@ public partial class QueuePage : ComponentBase, IAsyncDisposable
 		_ => Color.Default,
 	};
 
+	/// <summary>
+	/// Which runner is working on, or last worked on, the item ("Failed on arcade-1"), or null when no runner has claimed it.
+	/// </summary>
+	internal static string? RunnerLabel(EncodeQueueItem item)
+	{
+		if (string.IsNullOrWhiteSpace(item.RunnerName))
+		{
+			return null;
+		}
+
+		var verb = item.Status switch
+		{
+			"Encoding" => "Encoding on",
+			"CancelRequested" => "Canceling on",
+			"Canceled" => "Canceled on",
+			"Finished" => "Encoded by",
+			"Failed" => "Failed on",
+			_ => "Runner:",
+		};
+		return $"{verb} {item.RunnerName}";
+	}
+
 	private static bool CanResetToQueued(string status) =>
 		string.Equals(status, "Failed", StringComparison.OrdinalIgnoreCase)
 		|| string.Equals(status, "Finished", StringComparison.OrdinalIgnoreCase)

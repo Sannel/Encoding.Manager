@@ -120,6 +120,7 @@ public class EncodeQueueService : IEncodeQueueService
 
 		item.Status = "Queued";
 		item.RunnerName = null;
+		item.LastError = null;
 		item.StartedAt = null;
 		item.CompletedAt = null;
 		item.ProgressPercent = null;
