@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using ModelContextProtocol;
 using ModelContextProtocol.Server;
 using Sannel.Encoding.Manager.Jellyfin.Dto;
+using Sannel.Encoding.Manager.Web.Features.Filesystem.Services;
 using Sannel.Encoding.Manager.Web.Features.Jellyfin.Dto;
 using Sannel.Encoding.Manager.Web.Features.Jellyfin.Services;
 using Sannel.Encoding.Manager.Web.Features.Mcp.Services;
@@ -22,12 +23,24 @@ public class JellyfinTools
 	private readonly IJellyfinMetadataService _metadata;
 	private readonly IJellyfinServerService _servers;
 	private readonly McpCaller _caller;
+	private readonly IFilesystemService _filesystem;
+	private readonly IJellyfinImageUploadTokens _uploadTokens;
+	private readonly IHttpContextAccessor _httpContextAccessor;
 
-	public JellyfinTools(IJellyfinMetadataService metadata, IJellyfinServerService servers, McpCaller caller)
+	public JellyfinTools(
+		IJellyfinMetadataService metadata,
+		IJellyfinServerService servers,
+		McpCaller caller,
+		IFilesystemService filesystem,
+		IJellyfinImageUploadTokens uploadTokens,
+		IHttpContextAccessor httpContextAccessor)
 	{
 		this._metadata = metadata;
 		this._servers = servers;
 		this._caller = caller;
+		this._filesystem = filesystem;
+		this._uploadTokens = uploadTokens;
+		this._httpContextAccessor = httpContextAccessor;
 	}
 
 	private JellyfinChangeAuthor Author => new(this._caller.DisplayName, this._caller.ObjectId, "MCP");
@@ -210,6 +223,235 @@ public class JellyfinTools
 		return new JsonObject { ["Status"] = "ScanStarted", ["ChangeLogId"] = logId.ToString() };
 	}
 
+	[McpServerTool(Name = "add_to_jellyfin_collection", Destructive = false, Idempotent = true)]
+	[Description("""
+		Adds items (movies, series, …) to an existing collection. Find the collection with search_jellyfin_items
+		itemTypes "BoxSet"; its members are listed by search_jellyfin_items with parentId = the collection id. Items
+		already in the collection are skipped. Recorded in the change log.
+		""")]
+	public Task<JsonObject> AddToCollectionAsync(
+		[Description(ServerDescription)] string server,
+		[Description("Collection (BoxSet) id.")] string collectionId,
+		[Description("Item ids to add (from search_jellyfin_items).")] string[] itemIds,
+		CancellationToken ct = default) =>
+		this.ChangeCollectionAsync(server, collectionId, itemIds, add: true, ct);
+
+	[McpServerTool(Name = "create_jellyfin_collection", Destructive = false)]
+	[Description("""
+		Creates a new collection (BoxSet) with the given items (from search_jellyfin_items). Refused when a collection with
+		that name already exists — use add_to_jellyfin_collection for that. Every item is checked first. Recorded in the
+		change log.
+		""")]
+	public async Task<JsonObject> CreateCollectionAsync(
+		[Description(ServerDescription)] string server,
+		[Description("Collection name, e.g. \"Charlie Brown\".")] string name,
+		[Description("Item ids to put in it (from search_jellyfin_items).")] string[] itemIds,
+		CancellationToken ct = default)
+	{
+		var result = await Run(() => this._metadata.CreateCollectionAsync(server, name, itemIds ?? [], this.Author, ct));
+		return new JsonObject
+		{
+			["CollectionId"] = result.CollectionId,
+			["CollectionName"] = result.Name,
+			["Items"] = new JsonArray(result.Items.Select(i => (JsonNode)new JsonObject { ["Id"] = i.Key, ["Name"] = i.Value }).ToArray()),
+			["ChangeLogId"] = result.ChangeLogId.ToString(),
+		};
+	}
+
+	[McpServerTool(Name = "remove_from_jellyfin_collection", Destructive = true, Idempotent = true)]
+	[Description("""
+		Removes items from a collection (the items themselves stay in the library). Confirm with the user first. Items
+		not in the collection are skipped. Recorded in the change log; add_to_jellyfin_collection puts them back.
+		""")]
+	public Task<JsonObject> RemoveFromCollectionAsync(
+		[Description(ServerDescription)] string server,
+		[Description("Collection (BoxSet) id.")] string collectionId,
+		[Description("Item ids to remove.")] string[] itemIds,
+		CancellationToken ct = default) =>
+		this.ChangeCollectionAsync(server, collectionId, itemIds, add: false, ct);
+
+	private async Task<JsonObject> ChangeCollectionAsync(string server, string collectionId, string[] itemIds, bool add, CancellationToken ct)
+	{
+		var result = await Run(() => this._metadata.ChangeCollectionAsync(server, collectionId, itemIds, add, this.Author, ct));
+		static JsonArray ToArray(IEnumerable<KeyValuePair<string, string?>> items) =>
+			new(items.Select(i => (JsonNode)new JsonObject { ["Id"] = i.Key, ["Name"] = i.Value }).ToArray());
+		return new JsonObject
+		{
+			["CollectionId"] = result.CollectionId,
+			["CollectionName"] = result.CollectionName,
+			[add ? "Added" : "Removed"] = ToArray(result.Changed),
+			[add ? "AlreadyInCollection" : "NotInCollection"] = ToArray(result.Skipped),
+			["ChangeLogId"] = result.ChangeLogId?.ToString(),
+		};
+	}
+
+	[McpServerTool(Name = "create_jellyfin_playlist", Destructive = false)]
+	[Description("""
+		Creates a playlist with the given items (from search_jellyfin_items), in that order. It belongs to user (name or
+		id; default: the first administrator) and is private to them unless isPublic. Recorded in the change log. Existing
+		playlists: search_jellyfin_items itemTypes "Playlist".
+		""")]
+	public Task<JsonObject> CreatePlaylistAsync(
+		[Description(ServerDescription)] string server,
+		[Description("Playlist name.")] string name,
+		[Description("Item ids to put in it, in order.")] string[] itemIds,
+		[Description("Jellyfin user (name or id) who owns the playlist. Default: the first administrator.")] string? user = null,
+		[Description("Let every user see the playlist (default false).")] bool isPublic = false,
+		CancellationToken ct = default) =>
+		Run(() => this._metadata.CreatePlaylistAsync(server, name, itemIds ?? [], user, isPublic, this.Author, ct));
+
+	[McpServerTool(Name = "get_jellyfin_playlist_items", ReadOnly = true, Idempotent = true)]
+	[Description("Lists a playlist's entries in order: Index, PlaylistItemId (for move_jellyfin_playlist_item), item Id, name and type.")]
+	public Task<JsonObject> GetPlaylistItemsAsync(
+		[Description(ServerDescription)] string server,
+		[Description("Playlist id.")] string playlistId,
+		CancellationToken ct = default) =>
+		Run(() => this._metadata.GetPlaylistItemsAsync(server, playlistId, ct));
+
+	[McpServerTool(Name = "add_to_jellyfin_playlist", Destructive = false)]
+	[Description("""
+		Appends items to the end of a playlist. Items already in it are skipped unless allowDuplicates. Recorded in the
+		change log. (Removing entries is not available.)
+		""")]
+	public Task<JsonObject> AddToPlaylistAsync(
+		[Description(ServerDescription)] string server,
+		[Description("Playlist id.")] string playlistId,
+		[Description("Item ids to add, in order.")] string[] itemIds,
+		[Description("Add items even if they are already in the playlist (default false).")] bool allowDuplicates = false,
+		CancellationToken ct = default) =>
+		Run(() => this._metadata.AddToPlaylistAsync(server, playlistId, itemIds ?? [], allowDuplicates, this.Author, ct));
+
+	[McpServerTool(Name = "move_jellyfin_playlist_item", Destructive = false, Idempotent = true)]
+	[Description("Moves a playlist entry to a zero-based position (0 = first). Identify it by item Id, or by PlaylistItemId when the item is in the playlist more than once.")]
+	public Task<JsonObject> MovePlaylistItemAsync(
+		[Description(ServerDescription)] string server,
+		[Description("Playlist id.")] string playlistId,
+		[Description("The entry's item Id or PlaylistItemId (get_jellyfin_playlist_items).")] string itemId,
+		[Description("New zero-based position.")] int newIndex,
+		CancellationToken ct = default) =>
+		Run(() => this._metadata.MovePlaylistItemAsync(server, playlistId, itemId, newIndex, this.Author, ct));
+
+	[McpServerTool(Name = "update_jellyfin_playlist", Destructive = false, Idempotent = true)]
+	[Description("Renames a playlist and/or makes it public or private. Recorded in the change log.")]
+	public Task<JsonObject> UpdatePlaylistAsync(
+		[Description(ServerDescription)] string server,
+		[Description("Playlist id.")] string playlistId,
+		[Description("New name (null = keep).")] string? name = null,
+		[Description("true = every user can see it, false = only its owner and users it is shared with, null = keep.")] bool? isPublic = null,
+		CancellationToken ct = default) =>
+		Run(() => this._metadata.UpdatePlaylistAsync(server, playlistId, name, isPublic, this.Author, ct));
+
+	[McpServerTool(Name = "get_jellyfin_item_images", ReadOnly = true, Idempotent = true)]
+	[Description("Lists an item's (or collection's) current images: type (Primary = poster, Backdrop, Logo, Thumb, Banner, …), index, size and file.")]
+	public Task<JsonObject> GetItemImagesAsync(
+		[Description(ServerDescription)] string server,
+		[Description("Item or collection id.")] string itemId,
+		CancellationToken ct = default) =>
+		Run(() => this._metadata.GetItemImagesAsync(server, itemId, ct));
+
+	[McpServerTool(Name = "get_jellyfin_remote_images", ReadOnly = true, Idempotent = true)]
+	[Description("""
+		Lists images the metadata providers (TMDb, TVDB, Fanart, …) offer for an item or collection, best rated first:
+		type, provider, Url (pass to set_jellyfin_image), size, language and rating. Show the user the ThumbnailUrl / Url of
+		the candidates when they should choose.
+		""")]
+	public Task<JsonObject> GetRemoteImagesAsync(
+		[Description(ServerDescription)] string server,
+		[Description("Item or collection id.")] string itemId,
+		[Description("Only this type: Primary (poster), Backdrop, Logo, Thumb, Banner, Art, Disc, … (default all).")] string? imageType = null,
+		[Description("Only this provider, e.g. \"TheMovieDb\".")] string? providerName = null,
+		[Description("Include images in every language (default false: the library's language and none).")] bool includeAllLanguages = false,
+		[Description("Images to skip (paging).")] int skip = 0,
+		[Description("Images to return (1-100).")] int take = 20,
+		CancellationToken ct = default) =>
+		Run(() => this._metadata.GetRemoteImagesAsync(server, itemId, imageType, providerName, includeAllLanguages, skip, take, ct));
+
+	[McpServerTool(Name = "set_jellyfin_image", Destructive = true)]
+	[Description("""
+		Downloads an image onto a movie, series, season, episode or collection: Jellyfin fetches imageUrl (a Url from
+		get_jellyfin_remote_images, or any http(s) image URL) and saves it as the item's imageType image. It replaces the
+		current Primary / Logo / Thumb / … image; a Backdrop is added to the backdrops. Recorded in the change log with
+		the previous image. Later refreshes keep it unless they use replaceAllImages.
+		""")]
+	public async Task<JsonObject> SetImageAsync(
+		[Description(ServerDescription)] string server,
+		[Description("Item or collection id.")] string itemId,
+		[Description("Primary (poster), Backdrop, Logo, Thumb, Banner, Art, Disc, Box, BoxRear, Menu, Screenshot, Chapter or Profile.")] string imageType,
+		[Description("The image's http(s) URL.")] string imageUrl,
+		CancellationToken ct = default)
+	{
+		var logId = await Run(() => this._metadata.SetImageFromUrlAsync(server, itemId, imageType, imageUrl, this.Author, ct));
+		return new JsonObject { ["ItemId"] = itemId, ["Status"] = "ImageSet", ["ChangeLogId"] = logId.ToString() };
+	}
+
+	[McpServerTool(Name = "upload_jellyfin_image", Destructive = true)]
+	[Description("""
+		Uploads an image file from one of this server's roots (list_roots / browse_directory) onto a movie, series,
+		season, episode or collection, for an image Jellyfin cannot download itself (e.g. one made for a collection).
+		The file must be a JPEG, PNG or WebP of at most 20 MB. It replaces the current Primary / Logo / Thumb / … image;
+		a Backdrop is added to the backdrops. Recorded in the change log with the previous image. Prefer
+		set_jellyfin_image when the image is at an http(s) URL Jellyfin can reach.
+		""")]
+	public async Task<JsonObject> UploadImageAsync(
+		[Description(ServerDescription)] string server,
+		[Description("Item or collection id.")] string itemId,
+		[Description("Primary (poster), Backdrop, Logo, Thumb, Banner, Art, Disc, Box, BoxRear, Menu, Screenshot, Chapter or Profile.")] string imageType,
+		[Description("Root label (from list_roots).")] string rootLabel,
+		[Description("The image file's path relative to the root.")] string relativePath,
+		CancellationToken ct = default)
+	{
+		var path = McpToolHelpers.NormalizePath(relativePath);
+		var fullPath = McpToolHelpers.Guard(() => this._filesystem.ResolvePhysicalPath(rootLabel, path));
+		var file = new FileInfo(fullPath);
+		if (!file.Exists)
+		{
+			throw new McpException($"No file at {rootLabel}:{path}.");
+		}
+
+		if (file.Length > JellyfinMetadataService.MaxUploadBytes)
+		{
+			throw new McpException($"{rootLabel}:{path} is larger than 20 MB.");
+		}
+
+		var image = await File.ReadAllBytesAsync(fullPath, ct);
+		var logId = await Run(() => this._metadata.UploadImageAsync(server, itemId, imageType, image, $"{rootLabel}:{path}", this.Author, ct));
+		return new JsonObject { ["ItemId"] = itemId, ["Status"] = "ImageSet", ["ChangeLogId"] = logId.ToString() };
+	}
+	[McpServerTool(Name = "create_jellyfin_image_upload")]
+	[Description("""
+		Creates a one-time link for uploading an image file from the caller's own machine onto a movie, series, season,
+		episode or collection, for an image that is neither at a URL Jellyfin can reach nor on this server's roots (e.g.
+		a poster made on the caller's computer). POST the file itself as the request body to uploadUrl, e.g.
+		curl -sS --fail-with-body -H "Content-Type: image/jpeg" --data-binary @poster.jpg "<uploadUrl>".
+		The link needs no other credentials, works once, and expires after 10 minutes. The file must be a JPEG, PNG or
+		WebP of at most 20 MB. The upload replaces the current image of that type (a Backdrop is added) and is recorded
+		in the change log.
+		""")]
+	public JsonObject CreateImageUpload(
+		[Description(ServerDescription)] string server,
+		[Description("Item or collection id.")] string itemId,
+		[Description("Primary (poster), Backdrop, Logo, Thumb, Banner, Art, Disc, Box, BoxRear, Menu, Screenshot, Chapter or Profile.")] string imageType)
+	{
+		if (string.IsNullOrWhiteSpace(server) || string.IsNullOrWhiteSpace(itemId))
+		{
+			throw new McpException("server and itemId are required.");
+		}
+
+		var type = JellyfinMetadataService.ImageTypes.FirstOrDefault(t => string.Equals(t, imageType?.Trim(), StringComparison.OrdinalIgnoreCase))
+			?? throw new McpException($"imageType must be one of {string.Join(", ", JellyfinMetadataService.ImageTypes)}.");
+		var token = this._uploadTokens.Create(server.Trim(), itemId.Trim(), type, this.Author);
+		var path = $"/api/jellyfin/image-uploads/{token}";
+		var request = this._httpContextAccessor.HttpContext?.Request;
+		var scheme = request?.Headers["X-Forwarded-Proto"].FirstOrDefault() ?? request?.Scheme ?? "https";
+		var host = request?.Headers["X-Forwarded-Host"].FirstOrDefault() ?? request?.Host.Value;
+		return new JsonObject
+		{
+			["UploadUrl"] = host is null ? path : $"{scheme}://{host}{request?.PathBase}{path}",
+			["UploadPath"] = path,
+			["ImageType"] = type,
+			["ExpiresInMinutes"] = (int)this._uploadTokens.Lifetime.TotalMinutes,
+		};
+	}
 	[McpServerTool(Name = "get_jellyfin_change_log", ReadOnly = true, Idempotent = true)]
 	[Description("""
 		Lists metadata changes made through this app (newest first): who, when, which item, and for edits each field's old

@@ -7,6 +7,7 @@ using Sannel.Encoding.Manager.Web.Features.Queue.Dto;
 using Sannel.Encoding.Manager.Web.Features.Queue.Hubs;
 using Sannel.Encoding.Manager.Web.Features.Queue.Services;
 using Sannel.Encoding.Manager.Web.Features.Runner.Dto;
+using Sannel.Encoding.Manager.Web.Features.Verification.Services;
 
 namespace Sannel.Encoding.Manager.Web.Features.Runner.Services;
 
@@ -132,7 +133,8 @@ public class RunnerJobService : IRunnerJobService
 		// Atomic claim: update the first Queued item to Encoding in a single UPDATE ... WHERE
 		var now = DateTimeOffset.UtcNow;
 		var nextItem = await ctx.EncodeQueueItems
-			.Where(i => i.Status == "Queued")
+			// Verify-only jobs have nothing to encode.
+			.Where(i => i.Status == "Queued" && i.Mode != OutputVerificationService.ImportMode)
 			.OrderBy(i => i.SortOrder)
 			.FirstOrDefaultAsync(ct)
 			.ConfigureAwait(false);
@@ -221,6 +223,7 @@ public class RunnerJobService : IRunnerJobService
 			ImdbId = isMovieJob ? nextItem.ImdbId : null,
 			AudioDefault = nextItem.AudioDefault,
 			TracksJson = nextItem.TracksJson,
+			OnlyTrackIndexes = ParseRetryTrackIndexes(nextItem.RetryTrackIndexesJson),
 			PresetMap = presetMap,
 			TrackDestinationTemplate = selectedTemplate,
 			TrackDestinationRoot = settings.TrackDestinationRoot,
@@ -264,8 +267,19 @@ public class RunnerJobService : IRunnerJobService
 				break;
 
 			case "Finished":
-				item.Status = "Finished";
-				item.CompletedAt = DateTimeOffset.UtcNow;
+				// Files the runner reported for verification still have to be checked and moved; the verification
+				// worker settles the job (Finished, queued again for the bad tracks, or Failed) once they are done.
+				if (await ctx.EncodeOutputFiles.AnyAsync(f => f.QueueItemId == jobId, ct).ConfigureAwait(false))
+				{
+					item.Status = "Verifying";
+				}
+				else
+				{
+					item.Status = "Finished";
+					item.CompletedAt = DateTimeOffset.UtcNow;
+					item.RetryTrackIndexesJson = null;
+				}
+
 				item.ProgressPercent = null;
 				item.CurrentTrackProgressPercent = null;
 				// Clear runner's current job
@@ -306,6 +320,24 @@ public class RunnerJobService : IRunnerJobService
 	{
 		_notifier.NotifyItemUpserted(item);
 		return _hubContext.Clients.All.SendAsync("QueueItemUpserted", item, ct);
+	}
+
+	/// <summary>The track indexes to encode again, or null for every track (also when the stored value is unreadable).</summary>
+	internal static int[]? ParseRetryTrackIndexes(string? json)
+	{
+		if (string.IsNullOrWhiteSpace(json))
+		{
+			return null;
+		}
+
+		try
+		{
+			return JsonSerializer.Deserialize<int[]>(json) is { Length: > 0 } indexes ? indexes : null;
+		}
+		catch (JsonException)
+		{
+			return null;
+		}
 	}
 
 	private static void AppendEncodingCommand(Queue.Entities.EncodeQueueItem item, string command)

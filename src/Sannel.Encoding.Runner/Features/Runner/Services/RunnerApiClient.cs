@@ -86,6 +86,15 @@ public class RunnerApiClient : IRunnerApiClient
 		await this.EnsureSuccessAsync(response, "update-status", ct);
 	}
 
+	public async Task ReportOutputAsync(Guid jobId, int trackIndex, int angle, string relativePath, double expectedDurationSeconds, CancellationToken ct = default)
+	{
+		var response = await this._http.PostAsJsonAsync(
+			$"api/runner/items/{jobId}/outputs",
+			new { TrackIndex = trackIndex, Angle = angle, RelativePath = relativePath, ExpectedDurationSeconds = expectedDurationSeconds },
+			ct);
+		await this.EnsureSuccessAsync(response, "report-output", ct);
+	}
+
 	private async Task EnsureSuccessAsync(HttpResponseMessage response, string operation, CancellationToken ct)
 	{
 		if (response.IsSuccessStatusCode)

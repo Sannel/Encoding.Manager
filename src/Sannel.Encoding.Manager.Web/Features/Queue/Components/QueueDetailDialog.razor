@@ -1,4 +1,5 @@
 @using Sannel.Encoding.Manager.Web.Features.Queue.Services
+@using Sannel.Encoding.Manager.Web.Features.Verification.Entities
 
 <MudDialog>
 	<TitleContent>
@@ -200,6 +201,84 @@
 								<MudSelectItem T="string?" Value="@preset.Label">@preset.Label</MudSelectItem>
 							}
 						</MudSelect>
+					</MudTd>
+				</RowTemplate>
+			</MudTable>
+		}
+		@if (_verificationEnabled || _outputFiles.Count > 0)
+		{
+			@if (NeedsCategory)
+			{
+				<MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">
+					The server could not tell whether this is anime, a show or a movie, so its verified files are still in
+					the output root. Choose the library folder below to move them.
+				</MudAlert>
+			}
+			<MudSelect T="string?" Value="_libraryCategory" ValueChanged="SetLibraryCategoryAsync"
+				Label="Library folder" Variant="Variant.Outlined" Margin="Margin.Dense"
+				AnchorOrigin="Origin.BottomCenter" Class="mt-4" Style="max-width:320px;"
+				HelperText="Where verified files go. Detected from TVDB / OMDb when the first file is ready.">
+				<MudSelectItem T="string?" Value="@((string?)null)"><em>Detect automatically</em></MudSelectItem>
+				@foreach (var category in LibraryCategory.All)
+				{
+					<MudSelectItem T="string?" Value="@category">@LibraryCategory.Display(category)</MudSelectItem>
+				}
+			</MudSelect>
+			<MudSwitch T="bool" Value="_holdOutputs" ValueChanged="SetHoldOutputsAsync" Color="Color.Warning" Class="mt-2"
+				Label="Keep verified files in the output root (do not move them into the library)" />
+		}
+		@if (_outputFiles.Count > 0)
+		{
+			<MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mt-4 mb-1">
+				<MudIcon Icon="@Icons.Material.Filled.FactCheck" Size="Size.Small" />
+				<MudText Typo="Typo.subtitle2">Verification</MudText>
+				@if (Item.VerifyAttempt > 0)
+				{
+					<MudText Typo="Typo.caption" Style="opacity:.65;">re-encode attempt @Item.VerifyAttempt</MudText>
+				}
+				<MudSpacer />
+				@if (CanVerifyAgain)
+				{
+					<MudTooltip Text="Check the rejected files again where they are, without encoding">
+						<MudButton Size="Size.Small" Color="Color.Info" Variant="Variant.Outlined"
+							StartIcon="@Icons.Material.Filled.FactCheck" OnClick="VerifyAgainAsync">
+							Verify again
+						</MudButton>
+					</MudTooltip>
+				}
+				@if (CanRequeueBadTracks)
+				{
+					<MudButton Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined"
+						StartIcon="@Icons.Material.Filled.Replay" OnClick="RequeueBadTracksAsync">
+						Re-encode bad files only
+					</MudButton>
+				}
+			</MudStack>
+			<MudTable Items="_outputFiles" Dense="true" Hover="true" Breakpoint="Breakpoint.Xs">
+				<HeaderContent>
+					<MudTh>File</MudTh>
+					<MudTh>Expected</MudTh>
+					<MudTh>Actual</MudTh>
+					<MudTh>Status</MudTh>
+				</HeaderContent>
+				<RowTemplate>
+					<MudTd DataLabel="File">
+						<MudText Typo="Typo.body2" Style="word-break:break-word;">@context.RelativePath</MudText>
+						@if (!string.IsNullOrEmpty(context.DestinationRelativePath))
+						{
+							<MudText Typo="Typo.caption" Style="opacity:.7; word-break:break-word;">
+								→ @context.DestinationRootLabel / @context.DestinationRelativePath
+							</MudText>
+						}
+						@if (!string.IsNullOrWhiteSpace(context.Error))
+						{
+							<MudText Typo="Typo.caption" Color="Color.Error" Style="white-space:pre-wrap; word-break:break-word;">@context.Error</MudText>
+						}
+					</MudTd>
+					<MudTd DataLabel="Expected">@FormatDuration(context.ExpectedDurationSeconds)</MudTd>
+					<MudTd DataLabel="Actual">@FormatDuration(context.ActualDurationSeconds)</MudTd>
+					<MudTd DataLabel="Status">
+						<MudChip T="string" Size="Size.Small" Color="@OutputStatusColor(context.Status)" Variant="Variant.Filled">@OutputStatusLabel(context.Status)</MudChip>
 					</MudTd>
 				</RowTemplate>
 			</MudTable>

@@ -17,6 +17,52 @@ else
 
 		<MudCard>
 			<MudCardContent>
+				<MudText Typo="Typo.h6" Class="mb-2">Library (verified files)</MudText>
+				<MudText Typo="Typo.body2" Class="mb-3">
+					When library roots are chosen, every encoded file is checked (length, then an ffmpeg error scan) and
+					moved from the Output Root into its library folder; bad files are encoded again. Anime only goes to
+					the anime folders, shows to the shows folder and movies to the movies folder. A title joins its
+					existing folder; a new title goes to the root with the most free space. With no roots chosen, files
+					stay in the Output Root unchecked.
+				</MudText>
+
+				<MudSelect T="string" MultiSelection="true" @bind-SelectedValues="_libraryRoots"
+					Label="Library Roots"
+					Variant="Variant.Outlined"
+					AnchorOrigin="Origin.BottomCenter"
+					Class="mb-4"
+					HelperText="Drives that hold the library. None = verification off.">
+					@foreach (var root in _roots)
+					{
+						<MudSelectItem T="string" Value="@root.Label">@root.Label</MudSelectItem>
+					}
+				</MudSelect>
+
+				<MudTextField T="string?" @bind-Value="_tracksFolder"
+					Label="Tracks Folder"
+					Variant="Variant.Outlined"
+					Class="mb-4"
+					HelperText="Folder inside the Output Root that the templates write into (e.g. tracks). It is left out of the library path." />
+
+				<MudGrid Spacing="2">
+					<MudItem xs="12" sm="6">
+						<MudTextField T="string" @bind-Value="_animeFolder" Label="Anime folder" Variant="Variant.Outlined" />
+					</MudItem>
+					<MudItem xs="12" sm="6">
+						<MudTextField T="string" @bind-Value="_animeMoviesFolder" Label="Anime movies folder" Variant="Variant.Outlined" />
+					</MudItem>
+					<MudItem xs="12" sm="6">
+						<MudTextField T="string" @bind-Value="_showsFolder" Label="Shows folder" Variant="Variant.Outlined" />
+					</MudItem>
+					<MudItem xs="12" sm="6">
+						<MudTextField T="string" @bind-Value="_moviesFolder" Label="Movies folder" Variant="Variant.Outlined" />
+					</MudItem>
+				</MudGrid>
+			</MudCardContent>
+		</MudCard>
+
+		<MudCard>
+			<MudCardContent>
 				<MudText Typo="Typo.h6" Class="mb-2">Track Destination</MudText>
 
 				<MudSelect T="string?" @bind-Value="_trackDestinationRoot"

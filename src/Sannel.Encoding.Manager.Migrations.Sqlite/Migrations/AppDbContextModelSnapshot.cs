@@ -15,7 +15,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261205195548_AddMovieImdbId";
+    public override string LastMigrationId => "20261209010915_AddHoldOutputs";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -450,6 +450,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("EncodingCommandsJson")
                     .HasColumnType("TEXT");
 
+                b.Property<bool>("HoldOutputs")
+                    .HasColumnType("INTEGER");
+
                 b.Property<string>("ImdbId")
                     .HasColumnType("TEXT");
 
@@ -477,6 +480,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("LastError")
                     .HasColumnType("TEXT");
 
+                b.Property<string>("LibraryCategory")
+                    .HasColumnType("TEXT");
+
                 b.Property<string>("Mode")
                     .IsRequired()
                     .HasColumnType("TEXT");
@@ -486,6 +492,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<int?>("ProgressPercent")
                     .HasColumnType("INTEGER");
+
+                b.Property<string>("RetryTrackIndexesJson")
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("RunnerName")
                     .HasColumnType("TEXT");
@@ -509,6 +518,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("TvdbShowName")
                     .HasColumnType("TEXT");
+
+                b.Property<int>("VerifyAttempt")
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("Id");
 
@@ -634,6 +646,14 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAdd()
                     .HasColumnType("INTEGER");
 
+                b.Property<string>("AnimeFolder")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("AnimeMoviesFolder")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
                 b.Property<string>("AudioDefault")
                     .IsRequired()
                     .HasColumnType("TEXT");
@@ -642,7 +662,18 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("TEXT");
 
+                b.Property<string>("LibraryRoots")
+                    .HasColumnType("TEXT");
+
                 b.Property<string>("MovieTrackDestinationTemplate")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("MoviesFolder")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ShowsFolder")
                     .IsRequired()
                     .HasColumnType("TEXT");
 
@@ -655,6 +686,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("TrackDestinationTemplate")
                     .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("TracksFolder")
                     .HasColumnType("TEXT");
 
                 b.Property<string>("TvdbLanguage")
@@ -717,6 +751,68 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("TvdbSeriesCache");
             });
 
+        modelBuilder.Entity("Sannel.Encoding.Manager.Web.Features.Verification.Entities.EncodeOutputFile", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<double?>("ActualDurationSeconds")
+                    .HasColumnType("REAL");
+
+                b.Property<int>("Angle")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Attempt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("CompletedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("CreatedAt")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("DestinationRelativePath")
+                    .HasMaxLength(1024)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("DestinationRootLabel")
+                    .HasMaxLength(256)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Error")
+                    .HasColumnType("TEXT");
+
+                b.Property<double>("ExpectedDurationSeconds")
+                    .HasColumnType("REAL");
+
+                b.Property<Guid>("QueueItemId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("RelativePath")
+                    .IsRequired()
+                    .HasMaxLength(1024)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(16)
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("TrackIndex")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Status");
+
+                b.HasIndex("QueueItemId", "TrackIndex", "Angle")
+                    .IsUnique();
+
+                b.ToTable("EncodeOutputFiles");
+            });
+
         modelBuilder.Entity("Sannel.Encoding.Manager.Web.Features.Jellyfin.Entities.JellyfinDestinationRoot", b =>
             {
                 b.HasOne("Sannel.Encoding.Manager.Web.Features.Jellyfin.Entities.JellyfinServer", "Server")
@@ -771,6 +867,15 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Sannel.Encoding.Manager.Web.Features.Runner.Entities.Runner", null)
                     .WithOne()
                     .HasForeignKey("Sannel.Encoding.Manager.Web.Features.Runner.Entities.RunnerApiKey", "RunnerId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Sannel.Encoding.Manager.Web.Features.Verification.Entities.EncodeOutputFile", b =>
+            {
+                b.HasOne("Sannel.Encoding.Manager.Web.Features.Queue.Entities.EncodeQueueItem", null)
+                    .WithMany()
+                    .HasForeignKey("QueueItemId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

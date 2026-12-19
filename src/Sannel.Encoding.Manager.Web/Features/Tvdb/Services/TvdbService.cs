@@ -230,6 +230,52 @@ public class TvdbService : ITvdbService
 	}
 
 	/// <inheritdoc />
+	public async Task<TvdbSeriesClassification?> GetSeriesClassificationAsync(int seriesId, CancellationToken ct = default)
+	{
+		await this.EnsureAuthenticatedAsync(ct).ConfigureAwait(false);
+
+		var response = await this._httpClient
+			.GetAsync($"series/{seriesId}/extended", ct)
+			.ConfigureAwait(false);
+		if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+		{
+			return null;
+		}
+
+		response.EnsureSuccessStatusCode();
+
+		using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+		using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
+		return doc.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object
+			? ParseClassification(data)
+			: null;
+	}
+
+	/// <summary>Reads genres, original language and original country from a TVDB extended series record.</summary>
+	internal static TvdbSeriesClassification ParseClassification(JsonElement data)
+	{
+		List<string> genres = [];
+		if (data.TryGetProperty("genres", out var genreArray) && genreArray.ValueKind == JsonValueKind.Array)
+		{
+			foreach (var genre in genreArray.EnumerateArray())
+			{
+				if (genre.ValueKind == JsonValueKind.Object
+					&& genre.TryGetProperty("name", out var genreName)
+					&& genreName.ValueKind == JsonValueKind.String
+					&& genreName.GetString() is { Length: > 0 } text)
+				{
+					genres.Add(text);
+				}
+			}
+		}
+
+		return new TvdbSeriesClassification(
+			data.TryGetProperty("originalLanguage", out var lang) && lang.ValueKind == JsonValueKind.String ? lang.GetString() : null,
+			data.TryGetProperty("originalCountry", out var country) && country.ValueKind == JsonValueKind.String ? country.GetString() : null,
+			genres);
+	}
+
+	/// <inheritdoc />
 	public async Task<IReadOnlyList<TvdbCachedSeries>> GetCachedSeriesAsync(CancellationToken ct = default)
 	{
 		await using var ctx = await this._dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);

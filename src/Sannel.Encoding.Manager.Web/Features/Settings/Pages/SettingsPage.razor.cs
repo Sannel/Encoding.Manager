@@ -9,6 +9,7 @@ using Sannel.Encoding.Manager.Web.Features.Settings.Components;
 using Sannel.Encoding.Manager.Web.Features.Settings.Dto;
 using Sannel.Encoding.Manager.Web.Features.Settings.Entities;
 using Sannel.Encoding.Manager.Web.Features.Settings.Services;
+using Sannel.Encoding.Manager.Web.Features.Verification.Services;
 
 namespace Sannel.Encoding.Manager.Web.Features.Settings.Pages;
 
@@ -33,6 +34,12 @@ public partial class SettingsPage : ComponentBase
 	private IReadOnlyList<EncodingPreset> _presets = [];
 	private IReadOnlyList<LanguageDefinition> _allLanguages = LanguageList.Languages;
 	private string? _trackDestinationRoot;
+	private IReadOnlyCollection<string> _libraryRoots = new HashSet<string>();
+	private string? _tracksFolder;
+	private string _animeFolder = "Anime";
+	private string _animeMoviesFolder = "Anime Movies";
+	private string _showsFolder = "Shows";
+	private string _moviesFolder = "Movies";
 	private string _trackDestinationTemplate = string.Empty;
 	private string _movieTrackDestinationTemplate = string.Empty;
 	private AudioDefault _audioDefault = AudioDefault.Opus;
@@ -47,6 +54,12 @@ public partial class SettingsPage : ComponentBase
 		this._roots = this.FilesystemOptions.Value.Roots;
 		var settings = await this.SettingsService.GetSettingsAsync();
 		this._trackDestinationRoot = settings.TrackDestinationRoot;
+		this._libraryRoots = LibraryDestinationResolver.ParseRoots(settings.LibraryRoots).ToHashSet(StringComparer.OrdinalIgnoreCase);
+		this._tracksFolder = settings.TracksFolder;
+		this._animeFolder = settings.AnimeFolder;
+		this._animeMoviesFolder = settings.AnimeMoviesFolder;
+		this._showsFolder = settings.ShowsFolder;
+		this._moviesFolder = settings.MoviesFolder;
 		this._trackDestinationTemplate = settings.TrackDestinationTemplate;
 		this._movieTrackDestinationTemplate = settings.MovieTrackDestinationTemplate;
 		this._audioDefault = Enum.TryParse<AudioDefault>(settings.AudioDefault, ignoreCase: true, out var parsed)
@@ -75,12 +88,37 @@ public partial class SettingsPage : ComponentBase
 
 	private async Task SaveAsync()
 	{
+		string[] folders = [this._animeFolder, this._animeMoviesFolder, this._showsFolder, this._moviesFolder];
+		if (this._libraryRoots.Count > 0)
+		{
+			if (string.IsNullOrWhiteSpace(this._trackDestinationRoot))
+			{
+				this.Snackbar.Add("Library roots need an Output Root to take the encoded files from.", Severity.Error);
+				return;
+			}
+
+			if (folders.Any(string.IsNullOrWhiteSpace)
+				|| folders.Select(f => f.Trim().Trim('/', '\\')).Distinct(StringComparer.OrdinalIgnoreCase).Count() != folders.Length)
+			{
+				this.Snackbar.Add("Each of the four library folders needs its own name.", Severity.Error);
+				return;
+			}
+		}
+
 		this._isSaving = true;
 		try
 		{
 			await this.SettingsService.SaveSettingsAsync(new AppSettings
 			{
 				TrackDestinationRoot = this._trackDestinationRoot,
+				LibraryRoots = this._libraryRoots.Count == 0
+					? null
+					: string.Join(",", this._roots.Select(r => r.Label).Where(l => this._libraryRoots.Contains(l, StringComparer.OrdinalIgnoreCase))),
+				TracksFolder = string.IsNullOrWhiteSpace(this._tracksFolder) ? null : this._tracksFolder.Trim().Trim('/', '\\'),
+				AnimeFolder = (this._animeFolder ?? string.Empty).Trim(),
+				AnimeMoviesFolder = (this._animeMoviesFolder ?? string.Empty).Trim(),
+				ShowsFolder = (this._showsFolder ?? string.Empty).Trim(),
+				MoviesFolder = (this._moviesFolder ?? string.Empty).Trim(),
 				TrackDestinationTemplate = this._trackDestinationTemplate,
 				MovieTrackDestinationTemplate = this._movieTrackDestinationTemplate,
 				AudioDefault = this._audioDefault.ToString(),

@@ -36,8 +36,33 @@ public class EncodeQueueItem
 	/// </summary>
 	public string TracksJson { get; set; } = "[]";
 
-	/// <summary>"Queued", "Encoding", "Finished", or "Failed".</summary>
+	/// <summary>
+	/// "Queued", "Encoding", "CancelRequested", "Canceled", "Verifying" (the runner is done and the server is still
+	/// checking and moving the encoded files), "Finished", or "Failed".
+	/// </summary>
 	public string Status { get; set; } = "Queued";
+
+	/// <summary>
+	/// JSON array of the track indexes (into <see cref="TracksJson"/>) to encode on the next run, set when files failed
+	/// verification so only those tracks are encoded again. Null means every track.
+	/// </summary>
+	public string? RetryTrackIndexesJson { get; set; }
+
+	/// <summary>
+	/// The library folder the job's verified files go to: "Anime", "AnimeMovies", "Shows" or "Movies"
+	/// (<c>LibraryCategory</c>). Detected from TVDB / OMDb when the first file is ready to move, or set by hand; null
+	/// until then. Files of a job without a category are never moved.
+	/// </summary>
+	public string? LibraryCategory { get; set; }
+
+	/// <summary>
+	/// True to keep the job's verified files in the output root instead of moving them into the library. They are
+	/// still verified (and bad ones encoded again); they are moved once this is turned off.
+	/// </summary>
+	public bool HoldOutputs { get; set; }
+
+	/// <summary>How many times the job has been queued again because files failed verification.</summary>
+	public int VerifyAttempt { get; set; }
 
 	public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 

@@ -47,6 +47,31 @@ public class AppSettings
 	/// </summary>
 	public string? TrackDestinationRoot { get; set; }
 
+	/// <summary>
+	/// Comma-separated labels of the filesystem roots that hold the library (e.g. "G,H"). Verified files are moved
+	/// into the folder of their job's category on one of them. Null or empty turns output verification off: files
+	/// stay where the runner wrote them.
+	/// </summary>
+	public string? LibraryRoots { get; set; }
+
+	/// <summary>
+	/// Folder inside <see cref="TrackDestinationRoot"/> that the templates write into (e.g. "tracks"). It is left out
+	/// of the library path: <c>tracks/Show/Season 01/e01.mkv</c> becomes <c>Shows/Show/Season 01/e01.mkv</c>.
+	/// </summary>
+	public string? TracksFolder { get; set; }
+
+	/// <summary>Folder on each library root for anime series.</summary>
+	public string AnimeFolder { get; set; } = "Anime";
+
+	/// <summary>Folder on each library root for anime films.</summary>
+	public string AnimeMoviesFolder { get; set; } = "Anime Movies";
+
+	/// <summary>Folder on each library root for every other series.</summary>
+	public string ShowsFolder { get; set; } = "Shows";
+
+	/// <summary>Folder on each library root for every other film.</summary>
+	public string MoviesFolder { get; set; } = "Movies";
+
 	/// <summary>Default audio codec: "Opus" or "Aac".</summary>
 	public string AudioDefault { get; set; } = "Opus";
 

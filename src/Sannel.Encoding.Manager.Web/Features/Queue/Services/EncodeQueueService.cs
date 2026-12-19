@@ -6,6 +6,7 @@ using Sannel.Encoding.Manager.Web.Features.Queue.Dto;
 using Sannel.Encoding.Manager.Web.Features.Queue.Entities;
 using Sannel.Encoding.Manager.Web.Features.Queue.Hubs;
 using Sannel.Encoding.Manager.Web.Features.Shared.Services;
+using Sannel.Encoding.Manager.Web.Features.Verification.Services;
 
 namespace Sannel.Encoding.Manager.Web.Features.Queue.Services;
 
@@ -100,6 +101,13 @@ public class EncodeQueueService : IEncodeQueueService
 	}
 
 	/// <inheritdoc />
+	public async Task<EncodeQueueItem?> GetItemAsync(Guid id, CancellationToken ct = default)
+	{
+		await using var ctx = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+		return await ctx.EncodeQueueItems.AsNoTracking().FirstOrDefaultAsync(i => i.Id == id, ct).ConfigureAwait(false);
+	}
+
+	/// <inheritdoc />
 	public async Task<bool> ResetToQueuedAsync(Guid id, CancellationToken ct = default)
 	{
 		await using var ctx = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
@@ -113,10 +121,22 @@ public class EncodeQueueService : IEncodeQueueService
 		var isFinished = string.Equals(item.Status, "Finished", StringComparison.OrdinalIgnoreCase);
 		var isCanceled = string.Equals(item.Status, "Canceled", StringComparison.OrdinalIgnoreCase);
 		var isCancelRequested = string.Equals(item.Status, "CancelRequested", StringComparison.OrdinalIgnoreCase);
-		if (!isFailed && !isFinished && !isCanceled && !isCancelRequested)
+		var isVerifying = string.Equals(item.Status, "Verifying", StringComparison.OrdinalIgnoreCase);
+		if (!isFailed && !isFinished && !isCanceled && !isCancelRequested && !isVerifying)
 		{
 			return false;
 		}
+
+		// A verify-only job has nothing to encode; a runner must never be handed one.
+		if (OutputVerificationService.IsImport(item))
+		{
+			return false;
+		}
+
+		// A manual reset encodes every track again, so the earlier verification results no longer apply.
+		await ctx.EncodeOutputFiles.Where(f => f.QueueItemId == id).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+		item.RetryTrackIndexesJson = null;
+		item.VerifyAttempt = 0;
 
 		item.Status = "Queued";
 		item.RunnerName = null;

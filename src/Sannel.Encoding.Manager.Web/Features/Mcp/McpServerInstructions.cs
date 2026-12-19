@@ -29,7 +29,23 @@ public static class McpServerInstructions
 		   several episodes (one track per chapter range), otherwise mode "Titles". Give every job a short name
 		   (the movie title and year, or the show and disc) so the queue is easy to read.
 		6. get_queue to confirm. When the user wants a job encoded sooner, move_queue_item_to_next puts a queued job
-		   ahead of the other queued jobs.
+		   ahead of the other queued jobs. A failed or canceled job is started over (every track) with requeue_job
+		   once the cause in its lastError is fixed. delete_queue_item removes a job (e.g. one replaced by another)
+		   after the user confirms. move_queue_item moves a queued job up, down or to a position; update_queue_item
+		   renames a job or changes its presets; cancel_encoding stops a job a runner is encoding (confirm first);
+		   clear_finished hides finished jobs from the queue view.
+		7. When output verification is on, a job is "Verifying" after its encode: the server checks each file (length,
+		   then an ffmpeg error scan) one at a time and moves the good ones into the library. Bad files are
+		   re-encoded automatically; get_queue outputFiles shows each file's state and where it went. A job that
+		   still failed can be retried for only its bad files with requeue_bad_tracks.
+		   The library folder is chosen by the server from TVDB / OMDb (libraryCategory: Anime, AnimeMovies, Shows or
+		   Movies), which is why tvdb ids and imdbId matter. Files with status "AwaitingCategory" could not be
+		   classified: work out which it is, confirm with the user, and call set_library_category.
+		   When the user wants a job's files kept out of the library, set_hold_outputs keeps its verified files in
+		   the output root ("Held") until it is released.
+		   Encoded files left in the output root with no job (e.g. the job was deleted, or they predate verification)
+		   are verified and moved without encoding by queue_verification (folder path relative to the output root,
+		   plus tvdbSeriesId or imdbId from the folder name); confirm with the user first.
 
 		Rules: tracks with a blank outputName are skipped. Output names cannot contain / \ : * ? " < > |.
 		Do not use forceRescan or forceRefresh unless the user asks — they are slow and rate-limited.
@@ -43,9 +59,26 @@ public static class McpServerInstructions
 		   right candidate's ProviderIds. Wrong or missing fields: update_jellyfin_item with only the fields to change, and
 		   lock hand-fixed fields (lockedFields) so a later refresh does not undo them. refresh_jellyfin_item re-downloads
 		   metadata; refresh_jellyfin_library rescans files.
+		   Collections: find one with search_jellyfin_items itemTypes "BoxSet" (parentId = its id lists the members), then
+		   add_to_jellyfin_collection / remove_from_jellyfin_collection (confirm removals first); create_jellyfin_collection
+		   makes a new one.
+		   Playlists: create_jellyfin_playlist, get_jellyfin_playlist_items, add_to_jellyfin_playlist,
+		   move_jellyfin_playlist_item, update_jellyfin_playlist (find them with search_jellyfin_items itemTypes "Playlist").
+		   Images (items and collections): get_jellyfin_item_images, get_jellyfin_remote_images to see what the providers
+		   offer, then set_jellyfin_image with the chosen Url (or any image URL the user gives).
+		   An image file on this server (e.g. a poster made for a collection) goes up with upload_jellyfin_image
+		   (rootLabel + relativePath, as in browse_directory); a file on your own machine goes up through the one-time
+		   link from create_jellyfin_image_upload (POST the file to its uploadUrl).
 		4. Tell the user what you changed. get_jellyfin_change_log shows every change with old values, for review or undo.
 		Change only what the user asked for, and confirm before bulk edits (many items) or FullRefresh with
 		replaceAllMetadata. File names and folders cannot be changed through these tools.
+		Re-encoding from Jellyfin: queue_jellyfin_reencode queues items found with search_jellyfin_items (to the output
+		root, or uploaded to a destination server's root from list_jellyfin_destination_roots). list_jellyfin_sync_profiles
+		/ run_jellyfin_sync and list_jellyfin_metadata_sync_pairs / run_jellyfin_metadata_sync run the syncs now.
+
+		Administration (confirm with the user before changing anything): list_runners, set_runner_enabled, reset_runner,
+		delete_runner; get_settings / update_settings for the Settings page; add_preset / delete_preset for presets.
+		Keys and passwords (Jellyfin servers, runner keys, MCP keys) are managed only in the web UI.
 
 		Troubleshooting: get_logs reads the server's and every runner's warnings and errors, newest first. For a failed
 		encode, get_queue shows the runner that ran it (runnerName) and why it failed (lastError); get_logs with

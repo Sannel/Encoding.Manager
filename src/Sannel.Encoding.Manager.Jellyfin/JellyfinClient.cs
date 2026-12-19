@@ -122,6 +122,111 @@ public class JellyfinClient : IJellyfinClient
 		await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
 	}
 
+	public async Task AddToCollectionAsync(string collectionId, IEnumerable<string> itemIds, CancellationToken ct = default)
+	{
+		using var response = await this._httpClient.PostAsync(CollectionItemsUrl(collectionId, itemIds), null, ct).ConfigureAwait(false);
+		await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
+	}
+
+	public async Task RemoveFromCollectionAsync(string collectionId, IEnumerable<string> itemIds, CancellationToken ct = default)
+	{
+		using var response = await this._httpClient.DeleteAsync(CollectionItemsUrl(collectionId, itemIds), ct).ConfigureAwait(false);
+		await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
+	}
+
+	public async Task<string> CreateCollectionAsync(string name, IEnumerable<string> itemIds, CancellationToken ct = default)
+	{
+		var url = $"Collections?name={HttpUtility.UrlEncode(name)}&ids={HttpUtility.UrlEncode(string.Join(',', itemIds))}";
+		using var response = await this._httpClient.PostAsync(url, null, ct).ConfigureAwait(false);
+		await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
+		var created = await response.Content.ReadFromJsonAsync<JsonObject>(JsonOptions, ct).ConfigureAwait(false);
+		return created?["Id"]?.GetValue<string>()
+			?? throw new HttpRequestException("Jellyfin created the collection but did not return its id.");
+	}
+
+	public async Task<string> CreatePlaylistAsync(JsonObject request, CancellationToken ct = default)
+	{
+		using var response = await this._httpClient.PostAsJsonAsync("Playlists", request, JsonOptions, ct).ConfigureAwait(false);
+		await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
+		var created = await response.Content.ReadFromJsonAsync<JsonObject>(JsonOptions, ct).ConfigureAwait(false);
+		return created?["Id"]?.GetValue<string>()
+			?? throw new HttpRequestException("Jellyfin created the playlist but did not return its id.");
+	}
+
+	public async Task UpdatePlaylistAsync(string playlistId, JsonObject request, CancellationToken ct = default)
+	{
+		using var response = await this._httpClient.PostAsJsonAsync($"Playlists/{HttpUtility.UrlEncode(playlistId)}", request, JsonOptions, ct).ConfigureAwait(false);
+		await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
+	}
+
+	public async Task<JsonObject> GetPlaylistItemsJsonAsync(string playlistId, string userId, CancellationToken ct = default)
+	{
+		var url = $"Playlists/{HttpUtility.UrlEncode(playlistId)}/Items?userId={HttpUtility.UrlEncode(userId)}&fields=Path";
+		using var response = await this._httpClient.GetAsync(url, ct).ConfigureAwait(false);
+		await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
+		return await response.Content.ReadFromJsonAsync<JsonObject>(JsonOptions, ct).ConfigureAwait(false) ?? [];
+	}
+
+	public async Task AddToPlaylistAsync(string playlistId, IEnumerable<string> itemIds, string userId, CancellationToken ct = default)
+	{
+		var url = $"Playlists/{HttpUtility.UrlEncode(playlistId)}/Items?ids={HttpUtility.UrlEncode(string.Join(',', itemIds))}&userId={HttpUtility.UrlEncode(userId)}";
+		using var response = await this._httpClient.PostAsync(url, null, ct).ConfigureAwait(false);
+		await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
+	}
+
+	public async Task MovePlaylistItemAsync(string playlistId, string playlistItemId, int newIndex, CancellationToken ct = default)
+	{
+		var url = $"Playlists/{HttpUtility.UrlEncode(playlistId)}/Items/{HttpUtility.UrlEncode(playlistItemId)}/Move/{newIndex.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+		using var response = await this._httpClient.PostAsync(url, null, ct).ConfigureAwait(false);
+		await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
+	}
+
+	public async Task<JsonArray> GetItemImagesJsonAsync(string itemId, CancellationToken ct = default)
+	{
+		using var response = await this._httpClient.GetAsync($"Items/{HttpUtility.UrlEncode(itemId)}/Images", ct).ConfigureAwait(false);
+		await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
+		return await response.Content.ReadFromJsonAsync<JsonArray>(JsonOptions, ct).ConfigureAwait(false) ?? [];
+	}
+
+	public async Task<JsonObject> GetRemoteImagesJsonAsync(string itemId, string? imageType, string? providerName, bool includeAllLanguages, int startIndex, int limit, CancellationToken ct = default)
+	{
+		var query = HttpUtility.ParseQueryString(string.Empty);
+		if (!string.IsNullOrEmpty(imageType))
+		{
+			query["type"] = imageType;
+		}
+
+		if (!string.IsNullOrEmpty(providerName))
+		{
+			query["providerName"] = providerName;
+		}
+
+		query["includeAllLanguages"] = includeAllLanguages.ToString().ToLowerInvariant();
+		query["startIndex"] = startIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
+		query["limit"] = limit.ToString(System.Globalization.CultureInfo.InvariantCulture);
+		using var response = await this._httpClient.GetAsync($"Items/{HttpUtility.UrlEncode(itemId)}/RemoteImages?{query}", ct).ConfigureAwait(false);
+		await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
+		return await response.Content.ReadFromJsonAsync<JsonObject>(JsonOptions, ct).ConfigureAwait(false) ?? [];
+	}
+
+	public async Task DownloadRemoteImageAsync(string itemId, string imageType, string imageUrl, CancellationToken ct = default)
+	{
+		var url = $"Items/{HttpUtility.UrlEncode(itemId)}/RemoteImages/Download?type={HttpUtility.UrlEncode(imageType)}&imageUrl={HttpUtility.UrlEncode(imageUrl)}";
+		using var response = await this._httpClient.PostAsync(url, null, ct).ConfigureAwait(false);
+		await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
+	}
+
+	public async Task UploadImageAsync(string itemId, string imageType, byte[] image, string contentType, CancellationToken ct = default)
+	{
+		using var content = new StringContent(Convert.ToBase64String(image));
+		content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(contentType);
+		using var response = await this._httpClient.PostAsync($"Items/{HttpUtility.UrlEncode(itemId)}/Images/{HttpUtility.UrlEncode(imageType)}", content, ct).ConfigureAwait(false);
+		await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
+	}
+
+	private static string CollectionItemsUrl(string collectionId, IEnumerable<string> itemIds) =>
+		$"Collections/{HttpUtility.UrlEncode(collectionId)}/Items?ids={HttpUtility.UrlEncode(string.Join(',', itemIds))}";
+
 	/// <summary>Like EnsureSuccessStatusCode, but keeps Jellyfin's error text so callers (and the AI) see why a call failed.</summary>
 	private static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken ct)
 	{

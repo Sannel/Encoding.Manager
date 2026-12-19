@@ -16,6 +16,12 @@ public class ClaimedJobResponse
 	public string TracksJson { get; set; } = "[]";
 
 	/// <summary>
+	/// Indexes into the tracks of the only tracks to encode on this run (the ones whose files failed verification).
+	/// Null means every track. The full track list is still sent because output paths depend on it.
+	/// </summary>
+	public int[]? OnlyTrackIndexes { get; set; }
+
+	/// <summary>
 	/// Map of preset label -> { RootLabel, RelativePath }.
 	/// Runner resolves each preset file from its own local filesystem roots.
 	/// </summary>

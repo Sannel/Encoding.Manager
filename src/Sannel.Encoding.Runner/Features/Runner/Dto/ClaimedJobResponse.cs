@@ -12,6 +12,12 @@ public class ClaimedJobResponse
 	public string? ImdbId { get; set; }
 	public string AudioDefault { get; set; } = string.Empty;
 	public string TracksJson { get; set; } = "[]";
+
+	/// <summary>
+	/// Indexes into the tracks of the only tracks to encode on this run (the ones whose files failed the server's
+	/// verification). Null means every track.
+	/// </summary>
+	public int[]? OnlyTrackIndexes { get; set; }
 	public Dictionary<string, PresetLocation> PresetMap { get; set; } = [];
 	public string TrackDestinationTemplate { get; set; } = string.Empty;
 	public string? TrackDestinationRoot { get; set; }

@@ -1,0 +1,85 @@
+.queue-header,
+.queue-row {
+	display: flex;
+	align-items: center;
+	padding: 4px 16px;
+}
+
+.queue-header {
+	padding-top: 8px;
+	padding-bottom: 8px;
+	font-size: 0.75rem;
+	font-weight: 600;
+	border-bottom: 1px solid rgba(0, 0, 0, 0.12);
+}
+
+.queue-row {
+	min-height: 44px;
+	border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+.queue-source {
+	flex: 2 1 0;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.queue-mode,
+.queue-tracks,
+.queue-audio {
+	flex: 1 1 0;
+}
+
+.queue-show {
+	flex: 2 1 0;
+}
+
+.queue-status {
+	flex: 3 1 0;
+}
+
+.queue-queued {
+	flex: 1.5 1 0;
+}
+
+.queue-actions {
+	flex: 2.5 1 0;
+}
+
+/* Phones and small tablets (below MudBlazor's Md breakpoint): each job becomes a stacked card.
+   Source, show, status, queued and the buttons take a full line; mode, tracks and audio share one line. */
+@media (max-width: 959.98px) {
+	.queue-header {
+		display: none;
+	}
+
+	.queue-row {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 6px 12px;
+		align-items: start;
+		padding: 10px 16px;
+	}
+
+	.queue-source,
+	.queue-show,
+	.queue-status,
+	.queue-queued,
+	.queue-actions {
+		grid-column: 1 / -1;
+	}
+
+	.queue-cell[data-label]::before {
+		content: attr(data-label);
+		display: block;
+		font-size: 0.7rem;
+		font-weight: 600;
+		opacity: 0.6;
+	}
+
+	.queue-actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 4px;
+	}
+}

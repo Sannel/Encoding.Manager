@@ -22,6 +22,12 @@ public interface ITvdbService
 	Task<string?> GetSeriesNameAsync(int seriesId, CancellationToken ct = default);
 
 	/// <summary>
+	/// Returns the series' genres, original language and original country (TVDB's extended record), or null when the
+	/// series is not found. Not cached. Throws when TVDB cannot be reached.
+	/// </summary>
+	Task<TvdbSeriesClassification?> GetSeriesClassificationAsync(int seriesId, CancellationToken ct = default);
+
+	/// <summary>
 	/// Returns all series previously fetched from TVDB that are stored in the local cache,
 	/// ordered by name.
 	/// </summary>

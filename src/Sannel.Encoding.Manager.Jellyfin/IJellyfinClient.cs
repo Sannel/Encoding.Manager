@@ -45,4 +45,40 @@ public interface IJellyfinClient
 
 	/// <summary>POST /Items/{itemId}/Refresh: queues a metadata/image refresh (modes: None, ValidationOnly, Default, FullRefresh).</summary>
 	Task RefreshItemAsync(string itemId, string metadataRefreshMode, string imageRefreshMode, bool replaceAllMetadata, bool replaceAllImages, CancellationToken ct = default);
+
+	/// <summary>POST /Collections/{collectionId}/Items?ids=…: adds items to a collection (BoxSet).</summary>
+	Task AddToCollectionAsync(string collectionId, IEnumerable<string> itemIds, CancellationToken ct = default);
+
+	/// <summary>DELETE /Collections/{collectionId}/Items?ids=…: removes items from a collection (BoxSet).</summary>
+	Task RemoveFromCollectionAsync(string collectionId, IEnumerable<string> itemIds, CancellationToken ct = default);
+
+	/// <summary>POST /Collections?name=…&amp;ids=…: creates a collection (BoxSet) holding the items; returns its id.</summary>
+	Task<string> CreateCollectionAsync(string name, IEnumerable<string> itemIds, CancellationToken ct = default);
+
+	/// <summary>POST /Playlists with a CreatePlaylistDto (Name, Ids, UserId, MediaType, IsPublic); returns the new playlist's id.</summary>
+	Task<string> CreatePlaylistAsync(JsonObject request, CancellationToken ct = default);
+
+	/// <summary>POST /Playlists/{playlistId}: updates a playlist from an UpdatePlaylistDto (only the fields sent change).</summary>
+	Task UpdatePlaylistAsync(string playlistId, JsonObject request, CancellationToken ct = default);
+
+	/// <summary>GET /Playlists/{playlistId}/Items?userId=…: the entries in order (each with its PlaylistItemId).</summary>
+	Task<JsonObject> GetPlaylistItemsJsonAsync(string playlistId, string userId, CancellationToken ct = default);
+
+	/// <summary>POST /Playlists/{playlistId}/Items?ids=…&amp;userId=…: appends items to a playlist.</summary>
+	Task AddToPlaylistAsync(string playlistId, IEnumerable<string> itemIds, string userId, CancellationToken ct = default);
+
+	/// <summary>POST /Playlists/{playlistId}/Items/{playlistItemId}/Move/{newIndex}: moves an entry to a zero-based position.</summary>
+	Task MovePlaylistItemAsync(string playlistId, string playlistItemId, int newIndex, CancellationToken ct = default);
+
+	/// <summary>GET /Items/{itemId}/Images: the item's current images (ImageInfo list).</summary>
+	Task<JsonArray> GetItemImagesJsonAsync(string itemId, CancellationToken ct = default);
+
+	/// <summary>GET /Items/{itemId}/RemoteImages: images the metadata providers offer for the item (RemoteImageResult).</summary>
+	Task<JsonObject> GetRemoteImagesJsonAsync(string itemId, string? imageType, string? providerName, bool includeAllLanguages, int startIndex, int limit, CancellationToken ct = default);
+
+	/// <summary>POST /Items/{itemId}/RemoteImages/Download?type=…&amp;imageUrl=…: Jellyfin downloads the image and sets it on the item.</summary>
+	Task DownloadRemoteImageAsync(string itemId, string imageType, string imageUrl, CancellationToken ct = default);
+
+	/// <summary>POST /Items/{itemId}/Images/{imageType}: uploads an image (sent base64-encoded, as Jellyfin expects) and sets it on the item.</summary>
+	Task UploadImageAsync(string itemId, string imageType, byte[] image, string contentType, CancellationToken ct = default);
 }

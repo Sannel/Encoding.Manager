@@ -37,6 +37,12 @@ public class SettingsService : ISettingsService
 		else
 		{
 			existing.TrackDestinationRoot = settings.TrackDestinationRoot;
+			existing.LibraryRoots = settings.LibraryRoots;
+			existing.TracksFolder = settings.TracksFolder;
+			existing.AnimeFolder = settings.AnimeFolder;
+			existing.AnimeMoviesFolder = settings.AnimeMoviesFolder;
+			existing.ShowsFolder = settings.ShowsFolder;
+			existing.MoviesFolder = settings.MoviesFolder;
 			existing.TrackDestinationTemplate = PathHelper.ToForwardSlash(settings.TrackDestinationTemplate);
 			existing.MovieTrackDestinationTemplate = PathHelper.ToForwardSlash(settings.MovieTrackDestinationTemplate);
 			existing.AudioDefault = settings.AudioDefault;

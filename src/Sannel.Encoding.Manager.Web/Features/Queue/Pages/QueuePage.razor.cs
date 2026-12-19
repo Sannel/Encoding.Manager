@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Options;
 using Microsoft.JSInterop;
 using MudBlazor;
+using MudBlazor.Services;
 using Sannel.Encoding.Manager.Web.Features.Queue.Components;
 using Sannel.Encoding.Manager.Web.Features.Queue.Dto;
 using Sannel.Encoding.Manager.Web.Features.Queue.Entities;
@@ -31,6 +32,9 @@ public partial class QueuePage : ComponentBase, IAsyncDisposable
 	[Inject]
 	private IOptions<QueueOptions> QueueOptions { get; set; } = default!;
 
+	[Inject]
+	private IBrowserViewportService BrowserViewport { get; set; } = default!;
+
 	private List<EncodeQueueItem> _items = [];
 	private bool _isLoading = true;
 	private bool _showCleared;
@@ -46,6 +50,12 @@ public partial class QueuePage : ComponentBase, IAsyncDisposable
 	private IJSObjectReference? _jsObserver;
 	private DotNetObjectReference<QueuePage>? _dotNetRef;
 
+	// Phones and small tablets (below Md) get the stacked layout from QueuePage.razor.css and no drag reordering:
+	// a touch drag fights with scrolling, and the move buttons do the same job.
+	private readonly Guid _viewportSubscriptionId = Guid.NewGuid();
+	private bool _viewportSubscribed;
+	private bool _isSmallScreen;
+
 	private int PageSize => this.QueueOptions.Value.PageSize;
 
 	protected override async Task OnInitializedAsync()
@@ -57,6 +67,16 @@ public partial class QueuePage : ComponentBase, IAsyncDisposable
 
 	protected override async Task OnAfterRenderAsync(bool firstRender)
 	{
+		if (firstRender)
+		{
+			await this.BrowserViewport.SubscribeAsync(
+				this._viewportSubscriptionId,
+				this.OnViewportChanged,
+				new ResizeOptions { NotifyOnBreakpointOnly = true },
+				fireImmediately: true);
+			this._viewportSubscribed = true;
+		}
+
 		var sentinelId = this._scrollSentinel.Id;
 		if (string.IsNullOrEmpty(sentinelId) || sentinelId == this._observedSentinelId)
 		{
@@ -328,7 +348,7 @@ public partial class QueuePage : ComponentBase, IAsyncDisposable
 		}
 		else
 		{
-			this.Snackbar.Add("Only failed, finished, canceled, or cancel-requested items can be reset to queued.", Severity.Warning);
+			this.Snackbar.Add("Only failed, finished, verifying, canceled, or cancel-requested items can be reset to queued, and verify-only jobs cannot be encoded.", Severity.Warning);
 		}
 	}
 
@@ -399,6 +419,7 @@ public partial class QueuePage : ComponentBase, IAsyncDisposable
 	private static Color GetStatusColor(string status) => status switch
 	{
 		"Encoding" => Color.Warning,
+		"Verifying" => Color.Info,
 		"CancelRequested" => Color.Secondary,
 		"Canceled" => Color.Secondary,
 		"Finished" => Color.Success,
@@ -419,6 +440,7 @@ public partial class QueuePage : ComponentBase, IAsyncDisposable
 		var verb = item.Status switch
 		{
 			"Encoding" => "Encoding on",
+			"Verifying" => "Encoded by",
 			"CancelRequested" => "Canceling on",
 			"Canceled" => "Canceled on",
 			"Finished" => "Encoded by",
@@ -428,20 +450,54 @@ public partial class QueuePage : ComponentBase, IAsyncDisposable
 		return $"{verb} {item.RunnerName}";
 	}
 
+	/// <summary>
+	/// A failed job shows why it failed; a job in verification shows what it is waiting for (a library folder).
+	/// </summary>
+	private static bool ShowsLastError(EncodeQueueItem item) =>
+		!string.IsNullOrWhiteSpace(item.LastError)
+		&& (string.Equals(item.Status, "Failed", StringComparison.OrdinalIgnoreCase)
+			|| string.Equals(item.Status, "Verifying", StringComparison.OrdinalIgnoreCase));
+
 	private static bool CanResetToQueued(string status) =>
 		string.Equals(status, "Failed", StringComparison.OrdinalIgnoreCase)
 		|| string.Equals(status, "Finished", StringComparison.OrdinalIgnoreCase)
 		|| string.Equals(status, "Canceled", StringComparison.OrdinalIgnoreCase)
-		|| string.Equals(status, "CancelRequested", StringComparison.OrdinalIgnoreCase);
+		|| string.Equals(status, "CancelRequested", StringComparison.OrdinalIgnoreCase)
+		|| string.Equals(status, "Verifying", StringComparison.OrdinalIgnoreCase);
 
 	private static bool CanCancelEncoding(string status) =>
 		string.Equals(status, "Encoding", StringComparison.OrdinalIgnoreCase);
 
 
+	private void OnViewportChanged(BrowserViewportEventArgs args)
+	{
+		var isSmall = args.Breakpoint is Breakpoint.Xs or Breakpoint.Sm;
+		if (isSmall == this._isSmallScreen)
+		{
+			return;
+		}
+
+		this._isSmallScreen = isSmall;
+		_ = this.InvokeAsync(() =>
+		{
+			this.StateHasChanged();
+			this._dropContainer?.Refresh();
+		});
+	}
+
 	public async ValueTask DisposeAsync()
 	{
 		this.Notifier.ItemUpserted -= this.OnItemUpserted;
 		this.Notifier.ItemDeleted -= this.OnItemDeleted;
+
+		if (this._viewportSubscribed)
+		{
+			try
+			{
+				await this.BrowserViewport.UnsubscribeAsync(this._viewportSubscriptionId);
+			}
+			catch (JSDisconnectedException) { }
+		}
 
 		if (this._jsObserver is not null)
 		{

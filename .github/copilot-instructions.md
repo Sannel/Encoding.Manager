@@ -80,7 +80,7 @@ The app's ASP.NET Data Protection keys (Jellyfin API keys / SFTP passwords in th
 
 - `Sannel.Encoding.Manager.Jellyfin` is the typed client. It authenticates with `Authorization: MediaBrowser Token="…"` (`JellyfinAuthHandler`); Jellyfin 12 rejects the legacy `X-Emby-Token` header and `api_key` query string with 401.
 - Reading one item with an API key needs a `userId` (`GET /Items/{id}?userId=`, else 400); `JellyfinMetadataService` reads as the first enabled administrator.
-- **Metadata edits** go through `IJellyfinMetadataService` (`Features/Jellyfin/Services`), used by the MCP `JellyfinTools`. Jellyfin's `POST /Items/{id}` copies the editable fields from the body, so always edit the complete item JSON from `GetItemJsonAsync` (`JellyfinItemEditor.Apply` changes only the requested fields) and send it all back — never post a partial DTO. Every change (edit, re-identify, refresh, library scan) is written to `JellyfinMetadataChanges`.
+- **Metadata edits** go through `IJellyfinMetadataService` (`Features/Jellyfin/Services`), used by the MCP `JellyfinTools`. Jellyfin's `POST /Items/{id}` copies the editable fields from the body, so always edit the complete item JSON from `GetItemJsonAsync` (`JellyfinItemEditor.Apply` changes only the requested fields) and send it all back — never post a partial DTO. Every change (edit, re-identify, refresh, library scan, collections, playlists, images) is written to `JellyfinMetadataChanges`. The MCP server exposes specific Jellyfin operations only — no generic API passthrough — and never deletes anything or touches credentials or user permissions. Playlists are private to their owner and the users they're shared with, so `JellyfinMetadataService.Playlists.cs` reads a playlist as the first user who can see it. Images Jellyfin cannot download (`upload_jellyfin_image`) are read from a configured root and posted base64-encoded to `POST /Items/{id}/Images/{type}`. `create_jellyfin_image_upload` instead issues a single-use, 10-minute token (`IJellyfinImageUploadTokens`, in memory) for the anonymous `POST api/jellyfin/image-uploads/{token}` (`JellyfinImageUploadController`), whose body is the image file; the token is the only authorization, so it must stay single-use and short-lived.
 - `JellyfinMetadataIntegrationTests` runs against a disposable Jellyfin when `JELLYFIN_TEST_URL` and `JELLYFIN_TEST_API_KEY` are set (skipped otherwise).
 
 ## Disc Work Queue
@@ -88,6 +88,38 @@ The app's ASP.NET Data Protection keys (Jellyfin API keys / SFTP passwords in th
 Everything that reads a disc — HandBrake scans (`BackgroundScanCoordinator`, used by both the Scan page and MCP), menu inspections (`DiscMenuService`) and ffmpeg interlace probes (`InterlaceService`) — goes through `IDiscWorkQueue` (`Features/DiscWork/`). Only one disc is worked on at a time: discs wait in FIFO order, and the active disc's items (including ones it queues while active, such as a scan's interlace probes) run one at a time before the next disc starts. `DiscWorkQueueWorker` (a hosted service) is the only consumer. Never start disc work with `Task.Run` or call `IHandBrakeService.ScanAsync` directly from the web app; enqueue it, and do not await other queue items from inside a queued item (that deadlocks).
 
 The **Disc Scan Queue** page (`Features/DiscWork/Pages/DiscWorkQueuePage`, `/disc-queue`) updates live: it subscribes to `IDiscWorkQueue.Changed` (raised when an item is queued, starts, finishes or is cancelled) and re-renders, which Blazor Server pushes to the browser over the circuit's SignalR connection. The queue and the page share one process, so no hub is needed. Handlers of `Changed` run on the queue's thread: hop onto the dispatcher with `InvokeAsync` and never block.
+
+## Output Verification
+
+When `AppSettings.LibraryRoots` is set, encoded files are verified by the server and moved from the output
+root (`TrackDestinationRoot`, the "tracks" folder) into the library (`Features/Verification/`). The runner reports each
+file with `POST api/runner/items/{id}/outputs`; each becomes an `EncodeOutputFile` row, and the `Pending` / `Verified`
+rows are the queue. `OutputVerificationWorker` is the only consumer and handles one file at a time: length
+(`ffmpeg -i`), then a full-decode error scan, then copy → size check → delete source.
+
+The expected length comes from the server (`ISourceLengthService`: ffmpeg on the source file, or the stored
+`DiscScanCache` scan for a disc title / chapter range); when the server cannot measure it, a disc title is verified with no source length and a media file falls
+back to the runner's reported length.
+
+A file goes to `<library root>/<category folder>/<path below AppSettings.TracksFolder>`. The category
+(`EncodeQueueItem.LibraryCategory`: `Anime`, `AnimeMovies`, `Shows`, `Movies`) is detected per job by
+`ILibraryCategoryDetector` (TVDB for series, OMDb for movies); `ILibraryDestinationResolver` picks the root (the one
+that already has the title in that category — matched by its `[tvdbid-…]` / `[imdbid-…]` tag, then by name — else most free space). Anime must only land in the anime
+folders, shows in Shows, movies in Movies: when the category is unknown the file is `AwaitingCategory` and stays in
+the output root until `SetCategoryAsync` is called — never guess a category or fall back to a default folder.
+
+A job with `EncodeQueueItem.HoldOutputs` set keeps its verified files in the output root (`Held`) and still finishes;
+`SetHoldAsync(false)` releases them to be moved.
+
+`ImportAsync` (MCP `queue_verification`) verifies files already in the output root without encoding: it creates a
+verify-only job with `Mode` `"Import"` (`OutputVerificationService.ImportMode`). Such a job must never reach a runner:
+the claim query skips it, `ResetToQueuedAsync` / `RequeueBadTracksAsync` refuse it and its bad files fail the job.
+
+A job whose files are still being checked is
+`"Verifying"`; the worker settles it as `Finished`, `Queued` again for only the bad tracks
+(`RetryTrackIndexesJson` → `ClaimedJobResponse.OnlyTrackIndexes`, up to `Verification:MaxRetries`) or `Failed`.
+Never copy or delete encoded outputs elsewhere, and never mark a file bad because ffmpeg could not run
+(`OutputCheckUnavailable`). Jellyfin-sourced jobs are not verified.
 
 ## Logs
 

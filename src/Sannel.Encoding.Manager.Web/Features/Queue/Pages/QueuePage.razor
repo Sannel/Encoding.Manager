@@ -31,35 +31,37 @@ else
 		<MudDropContainer @ref="_dropContainer" T="EncodeQueueItem"
 			Items="_items"
 			ItemsSelector="@((item, _) => string.Equals(item.Status, "Queued", StringComparison.OrdinalIgnoreCase))"
+			ItemDisabled="@(_ => _isSmallScreen)"
+			DisabledClass="queue-drag-off"
 			ItemDropped="OnItemDroppedAsync"
 			Class="d-block">
 			<ChildContent>
-				<div class="d-flex align-center px-4 py-2" style="font-size: 0.75rem; font-weight: 600; border-bottom: 1px solid rgba(0,0,0,0.12);">
-					<div style="flex: 2 1 0">Source</div>
-					<div style="flex: 1 1 0">Mode</div>
-					<div style="flex: 1 1 0">Tracks</div>
-					<div style="flex: 2 1 0">Show</div>
-					<div style="flex: 1 1 0">Audio</div>
-					<div style="flex: 3 1 0">Status</div>
-					<div style="flex: 1.5 1 0">Queued</div>
-					<div style="flex: 2.5 1 0"></div>
+				<div class="queue-header">
+					<div class="queue-source">Source</div>
+					<div class="queue-mode">Mode</div>
+					<div class="queue-tracks">Tracks</div>
+					<div class="queue-show">Show</div>
+					<div class="queue-audio">Audio</div>
+					<div class="queue-status">Status</div>
+					<div class="queue-queued">Queued</div>
+					<div class="queue-actions"></div>
 				</div>
 				@foreach (var item in _items.Where(i => !string.Equals(i.Status, "Queued", StringComparison.OrdinalIgnoreCase)))
 				{
-					<div class="d-flex align-center px-4 py-1" style="min-height: 44px; border-bottom: 1px solid rgba(0,0,0,0.06);">
-						<div style="flex: 2 1 0; min-width: 0; overflow-wrap: anywhere;">
+					<div class="queue-row">
+						<div class="queue-cell queue-source" data-label="Source">
 							@{ var itemSource = QueueItemSourceLabel.For(item.Name, item.DiscPath, item.TracksJson); }
 							<MudTooltip Text="@itemSource.Full">
 								<MudText Typo="Typo.body2">@itemSource.Display</MudText>
 							</MudTooltip>
 						</div>
-						<div style="flex: 1 1 0">
+						<div class="queue-cell queue-mode" data-label="Mode">
 							<MudText Typo="Typo.body2">@item.Mode</MudText>
 						</div>
-						<div style="flex: 1 1 0">
+						<div class="queue-cell queue-tracks" data-label="Tracks">
 							<MudText Typo="Typo.body2">@GetTrackCount(item.TracksJson)</MudText>
 						</div>
-						<div style="flex: 2 1 0">
+						<div class="queue-cell queue-show" data-label="Show">
 							@if (!string.IsNullOrEmpty(item.TvdbShowName))
 							{
 								<MudText Typo="Typo.body2">@item.TvdbShowName</MudText>
@@ -69,10 +71,10 @@ else
 								<MudText Typo="Typo.caption" Style="opacity:.6">—</MudText>
 							}
 						</div>
-						<div style="flex: 1 1 0">
+						<div class="queue-cell queue-audio" data-label="Audio">
 							<MudText Typo="Typo.body2">@item.AudioDefault</MudText>
 						</div>
-						<div style="flex: 3 1 0">
+						<div class="queue-cell queue-status" data-label="Status">
 							<MudChip T="string" Size="Size.Small" Color="@GetStatusColor(item.Status)" Variant="Variant.Outlined">
 								@item.Status
 							</MudChip>
@@ -83,10 +85,10 @@ else
 									@runnerLabel
 								</MudText>
 							}
-							@if (string.Equals(item.Status, "Failed", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(item.LastError))
+							@if (ShowsLastError(item))
 							{
 								<MudTooltip Text="@item.LastError">
-									<MudText Typo="Typo.caption" Color="Color.Error" Class="d-block"
+									<MudText Typo="Typo.caption" Color="@(item.Status == "Failed" ? Color.Error : Color.Warning)" Class="d-block"
 										Style="max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
 										@item.LastError
 									</MudText>
@@ -107,10 +109,10 @@ else
 								</MudStack>
 							}
 						</div>
-						<div style="flex: 1.5 1 0">
+						<div class="queue-cell queue-queued" data-label="Queued">
 							<MudText Typo="Typo.caption">@item.CreatedAt.ToLocalTime().ToString("g")</MudText>
 						</div>
-						<div style="flex: 2.5 1 0">
+						<div class="queue-cell queue-actions">
 							<MudIconButton Icon="@Icons.Material.Filled.Info" Color="Color.Default"
 								Size="Size.Small" Title="View details"
 								OnClick="@(() => OpenDetailDialogAsync(item))" />
@@ -145,20 +147,20 @@ else
 				<MudDropZone T="EncodeQueueItem" AllowReorder="true" Class="d-block" />
 			</ChildContent>
 			<ItemRenderer>
-				<div class="d-flex align-center px-4 py-1" style="min-height: 44px; border-bottom: 1px solid rgba(0,0,0,0.06);">
-					<div style="flex: 2 1 0; min-width: 0; overflow-wrap: anywhere;">
+				<div class="queue-row">
+					<div class="queue-cell queue-source" data-label="Source">
 						@{ var contextSource = QueueItemSourceLabel.For(context.Name, context.DiscPath, context.TracksJson); }
 						<MudTooltip Text="@contextSource.Full">
 							<MudText Typo="Typo.body2">@contextSource.Display</MudText>
 						</MudTooltip>
 					</div>
-					<div style="flex: 1 1 0">
+					<div class="queue-cell queue-mode" data-label="Mode">
 						<MudText Typo="Typo.body2">@context.Mode</MudText>
 					</div>
-					<div style="flex: 1 1 0">
+					<div class="queue-cell queue-tracks" data-label="Tracks">
 						<MudText Typo="Typo.body2">@GetTrackCount(context.TracksJson)</MudText>
 					</div>
-					<div style="flex: 2 1 0">
+					<div class="queue-cell queue-show" data-label="Show">
 						@if (!string.IsNullOrEmpty(context.TvdbShowName))
 						{
 							<MudText Typo="Typo.body2">@context.TvdbShowName</MudText>
@@ -168,10 +170,10 @@ else
 							<MudText Typo="Typo.caption" Style="opacity:.6">—</MudText>
 						}
 					</div>
-					<div style="flex: 1 1 0">
+					<div class="queue-cell queue-audio" data-label="Audio">
 						<MudText Typo="Typo.body2">@context.AudioDefault</MudText>
 					</div>
-					<div style="flex: 3 1 0">
+					<div class="queue-cell queue-status" data-label="Status">
 						<MudChip T="string" Size="Size.Small" Color="@GetStatusColor(context.Status)" Variant="Variant.Outlined">
 							@context.Status
 						</MudChip>
@@ -190,10 +192,10 @@ else
 							</MudStack>
 						}
 					</div>
-					<div style="flex: 1.5 1 0">
+					<div class="queue-cell queue-queued" data-label="Queued">
 						<MudText Typo="Typo.caption">@context.CreatedAt.ToLocalTime().ToString("g")</MudText>
 					</div>
-					<div style="flex: 2.5 1 0">
+					<div class="queue-cell queue-actions">
 						<MudIconButton Icon="@Icons.Material.Filled.Info" Color="Color.Default"
 							Size="Size.Small" Title="View details"
 							OnClick="@(() => OpenDetailDialogAsync(context))" />

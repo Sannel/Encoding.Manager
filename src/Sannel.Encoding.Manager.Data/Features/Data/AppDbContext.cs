@@ -9,6 +9,7 @@ using Sannel.Encoding.Manager.Web.Features.Queue.Entities;
 using Sannel.Encoding.Manager.Web.Features.Scan.Entities;
 using Sannel.Encoding.Manager.Web.Features.Settings.Entities;
 using Sannel.Encoding.Manager.Web.Features.Tvdb.Entities;
+using Sannel.Encoding.Manager.Web.Features.Verification.Entities;
 using RunnerEntity = Sannel.Encoding.Manager.Web.Features.Runner.Entities.Runner;
 using RunnerApiKey = Sannel.Encoding.Manager.Web.Features.Runner.Entities.RunnerApiKey;
 
@@ -49,6 +50,7 @@ public class AppDbContext : DbContext
 	public DbSet<UserApiKey> UserApiKeys => this.Set<UserApiKey>();
 	public DbSet<DiscMenuCache> DiscMenuCache => this.Set<DiscMenuCache>();
 	public DbSet<InterlaceProbeCache> InterlaceProbeCache => this.Set<InterlaceProbeCache>();
+	public DbSet<EncodeOutputFile> EncodeOutputFiles => this.Set<EncodeOutputFile>();
 
 	protected override void OnModelCreating(ModelBuilder modelBuilder)
 	{
@@ -186,6 +188,21 @@ public class AppDbContext : DbContext
 			entity.Property(e => e.SourcePath).HasMaxLength(1024);
 			entity.Property(e => e.Verdict).HasMaxLength(16);
 			entity.Property(e => e.FfmpegVersion).HasMaxLength(128);
+		});
+
+		modelBuilder.Entity<EncodeOutputFile>(entity =>
+		{
+			entity.HasKey(e => e.Id);
+			entity.HasIndex(e => new { e.QueueItemId, e.TrackIndex, e.Angle }).IsUnique();
+			entity.HasIndex(e => e.Status);
+			entity.Property(e => e.RelativePath).HasMaxLength(1024);
+			entity.Property(e => e.DestinationRootLabel).HasMaxLength(256);
+			entity.Property(e => e.DestinationRelativePath).HasMaxLength(1024);
+			entity.Property(e => e.Status).HasMaxLength(16);
+			entity.HasOne<EncodeQueueItem>()
+				.WithMany()
+				.HasForeignKey(e => e.QueueItemId)
+				.OnDelete(DeleteBehavior.Cascade);
 		});
 	}
 }

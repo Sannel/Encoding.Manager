@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Components.Server.Circuits;
 using Microsoft.AspNetCore.DataProtection;
 using Sannel.Encoding.Manager.Web.Features.Shared.Services;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting.Systemd;
 using Microsoft.Extensions.Hosting.WindowsServices;
 using Microsoft.Extensions.Logging.EventLog;
@@ -264,6 +265,26 @@ builder.Services.AddSingleton<IFfmpegLocator, FfmpegLocator>();
 builder.Services.AddSingleton<IInterlaceProbeService, InterlaceProbeService>();
 builder.Services.AddSingleton<IInterlaceService, InterlaceService>();
 
+// Output verification: encoded files are checked one at a time (length, then an ffmpeg error scan), moved from the
+// output root into their category's folder (Anime / Anime Movies / Shows / Movies) on a library root, and re-encoded when bad
+builder.Services.Configure<Sannel.Encoding.Manager.Web.Features.Verification.Options.VerificationOptions>(
+    builder.Configuration.GetSection("Verification"));
+builder.Services.AddSingleton<Sannel.Encoding.Manager.Web.Features.Verification.Services.IOutputFileVerifier,
+    Sannel.Encoding.Manager.Web.Features.Verification.Services.OutputFileVerifier>();
+builder.Services.AddSingleton<Sannel.Encoding.Manager.Web.Features.Verification.Services.IOutputFileMover,
+    Sannel.Encoding.Manager.Web.Features.Verification.Services.OutputFileMover>();
+builder.Services.AddSingleton<Sannel.Encoding.Manager.Web.Features.Verification.Services.ISourceLengthService,
+    Sannel.Encoding.Manager.Web.Features.Verification.Services.SourceLengthService>();
+builder.Services.AddSingleton<Sannel.Encoding.Manager.Web.Features.Verification.Services.IFreeSpaceProvider,
+    Sannel.Encoding.Manager.Web.Features.Verification.Services.FreeSpaceProvider>();
+builder.Services.AddSingleton<Sannel.Encoding.Manager.Web.Features.Verification.Services.ILibraryCategoryDetector,
+    Sannel.Encoding.Manager.Web.Features.Verification.Services.LibraryCategoryDetector>();
+builder.Services.AddSingleton<Sannel.Encoding.Manager.Web.Features.Verification.Services.ILibraryDestinationResolver,
+    Sannel.Encoding.Manager.Web.Features.Verification.Services.LibraryDestinationResolver>();
+builder.Services.AddSingleton<Sannel.Encoding.Manager.Web.Features.Verification.Services.IOutputVerificationService,
+    Sannel.Encoding.Manager.Web.Features.Verification.Services.OutputVerificationService>();
+builder.Services.AddHostedService<Sannel.Encoding.Manager.Web.Features.Verification.BackgroundServices.OutputVerificationWorker>();
+
 // Runner job service
 builder.Services.AddScoped<IRunnerJobService, RunnerJobService>();
 
@@ -312,6 +333,9 @@ builder.Services.AddScoped<Sannel.Encoding.Manager.Web.Features.Jellyfin.Service
     Sannel.Encoding.Manager.Web.Features.Jellyfin.Services.JellyfinEncodeService>();
 builder.Services.AddScoped<Sannel.Encoding.Manager.Web.Features.Jellyfin.Services.IJellyfinMetadataService,
     Sannel.Encoding.Manager.Web.Features.Jellyfin.Services.JellyfinMetadataService>();
+builder.Services.TryAddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<Sannel.Encoding.Manager.Web.Features.Jellyfin.Services.IJellyfinImageUploadTokens,
+    Sannel.Encoding.Manager.Web.Features.Jellyfin.Services.JellyfinImageUploadTokens>();
 builder.Services.AddHostedService<Sannel.Encoding.Manager.Web.Features.Jellyfin.BackgroundServices.PlayStateSyncWorker>();
 builder.Services.AddHostedService<Sannel.Encoding.Manager.Web.Features.Jellyfin.BackgroundServices.JellyfinUploadWorker>();
 builder.Services.AddScoped<Sannel.Encoding.Manager.Web.Features.Jellyfin.Services.IJellyfinMetadataSyncService,
@@ -352,6 +376,9 @@ if (mcpOptions.Enabled)
         .WithTools<QueueTools>(mcpJson)
         .WithTools<DiscMenuTools>(mcpJson)
         .WithTools<JellyfinTools>(mcpJson)
+        .WithTools<JellyfinEncodeTools>(mcpJson)
+        .WithTools<RunnerTools>(mcpJson)
+        .WithTools<SettingsTools>(mcpJson)
         .WithTools<LogTools>(mcpJson);
 }
 

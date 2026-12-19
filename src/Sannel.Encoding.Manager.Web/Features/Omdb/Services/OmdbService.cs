@@ -178,6 +178,8 @@ public class OmdbService : IOmdbService
 			Year = year,
 			Plot = plot,
 			Genres = genres,
+			Country = root.TryGetProperty("Country", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() ?? string.Empty : string.Empty,
+			Language = root.TryGetProperty("Language", out var l) && l.ValueKind == JsonValueKind.String ? l.GetString() ?? string.Empty : string.Empty,
 		};
 	}
 }

@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Mvc;
 using Sannel.Encoding.Manager.Web.Features.Runner.Authentication;
 using Sannel.Encoding.Manager.Web.Features.Runner.Dto;
 using Sannel.Encoding.Manager.Web.Features.Runner.Services;
+using Sannel.Encoding.Manager.Web.Features.Verification.Dto;
+using Sannel.Encoding.Manager.Web.Features.Verification.Services;
 
 namespace Sannel.Encoding.Manager.Web.Features.Runner.Controllers;
 
@@ -16,11 +18,13 @@ namespace Sannel.Encoding.Manager.Web.Features.Runner.Controllers;
 public class RunnerController : ControllerBase
 {
 	private readonly IRunnerJobService _runnerJobService;
+	private readonly IOutputVerificationService _verification;
 	private readonly ILogger<RunnerController> _logger;
 
-	public RunnerController(IRunnerJobService runnerJobService, ILogger<RunnerController> logger)
+	public RunnerController(IRunnerJobService runnerJobService, IOutputVerificationService verification, ILogger<RunnerController> logger)
 	{
 		this._runnerJobService = runnerJobService;
+		this._verification = verification;
 		this._logger = logger;
 	}
 
@@ -112,6 +116,40 @@ public class RunnerController : ControllerBase
 		// A missing item was deleted while the runner worked on it; the runner's cancel-requested poll stops it, so
 		// its remaining status reports are accepted and ignored rather than failing the runner.
 		await this._runnerJobService.UpdateJobStatusAsync(id, request.Status, request.ProgressPercent, request.CurrentTrackProgressPercent, request.Error, request.EncodingCommand, ct);
+		return this.Ok();
+	}
+
+	/// <summary>
+	/// Reports a file the runner finished encoding, so the server can verify it and move it to the verified
+	/// destination root. Accepted and ignored when verification is off.
+	/// </summary>
+	[HttpPost("items/{id:guid}/outputs")]
+	[ProducesResponseType(StatusCodes.Status200OK)]
+	[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+	[ProducesResponseType(StatusCodes.Status403Forbidden)]
+	public async Task<IActionResult> ReportOutput(Guid id, [FromBody] ReportOutputRequest request, CancellationToken ct)
+	{
+		if (string.IsNullOrWhiteSpace(request.RelativePath) || request.TrackIndex < 0)
+		{
+			return this.BadRequest(new ProblemDetails
+			{
+				Status = StatusCodes.Status400BadRequest,
+				Title = "Invalid request",
+				Detail = "RelativePath and a non-negative TrackIndex are required."
+			});
+		}
+
+		var runner = this.CurrentRunner;
+		if (await this._runnerJobService.GetJobOwnershipAsync(id, runner.Name, ct) != JobOwnership.Owned)
+		{
+			this._logger.LogWarning("Runner {RunnerName} reported an output for job {JobId}, which is not its job.", runner.Name, id);
+			return this.Forbid();
+		}
+
+		await this._verification.RegisterOutputAsync(
+			id,
+			new ReportedOutput(request.TrackIndex, request.Angle, request.RelativePath, request.ExpectedDurationSeconds),
+			ct);
 		return this.Ok();
 	}
 

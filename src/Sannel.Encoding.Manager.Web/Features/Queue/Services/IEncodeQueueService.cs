@@ -13,6 +13,9 @@ public interface IEncodeQueueService
 {
 	Task AddItemAsync(EncodeQueueItem item, CancellationToken ct = default);
 	Task<IReadOnlyList<EncodeQueueItem>> GetPagedItemsAsync(int skip, int take, bool includeCleared = false, CancellationToken ct = default);
+
+	/// <summary>Reads one queue item (cleared ones included), or null when there is none with that id.</summary>
+	Task<EncodeQueueItem?> GetItemAsync(Guid id, CancellationToken ct = default);
 	Task DeleteItemAsync(Guid id, CancellationToken ct = default);
 	Task UpdateTracksAsync(Guid id, List<EncodeTrackConfig> tracks, CancellationToken ct = default);
 

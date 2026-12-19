@@ -248,6 +248,13 @@ public class EncodingWorkerService : BackgroundService
 					continue;
 				}
 
+				// A job queued again after verification only re-encodes the tracks whose files were bad.
+				if (job.OnlyTrackIndexes is { Length: > 0 } onlyTracks && !onlyTracks.Contains(i))
+				{
+					_logger.LogDebug("Skipping track {Title} (its file already passed verification).", track.TitleNumber);
+					continue;
+				}
+
 				var inputPath = ResolveTrackInputPath(absDiscPath, track);
 				var scanResult = discScanResult;
 				if (!string.IsNullOrWhiteSpace(track.SourceRelativePath))
@@ -408,6 +415,12 @@ public class EncodingWorkerService : BackgroundService
 							await UploadJellyfinOutputAsync(job, outputPath, remotePath, ct);
 							TryDeleteFile(outputPath);
 						}
+						else
+						{
+							await ReportOutputAsync(
+								job, rootLookup, i, angleIndex + 1, outputPath,
+								ExpectedDuration.Seconds(titleInfo, track.StartChapter, track.EndChapter), ct);
+						}
 					}
 					catch (OperationCanceledException) when (!ct.IsCancellationRequested)
 					{
@@ -438,6 +451,43 @@ public class EncodingWorkerService : BackgroundService
 		finally
 		{
 			CleanupJellyfinTempArtifacts(job.JobId);
+		}
+	}
+
+	/// <summary>
+	/// Tells the server about an encoded file so it can verify it and move it into the library.
+	/// Best effort: a server without output verification (or a file outside the output root) just leaves the file
+	/// where it is, as before.
+	/// </summary>
+	private async Task ReportOutputAsync(
+		ClaimedJobResponse job,
+		IReadOnlyDictionary<string, string> rootLookup,
+		int trackIndex,
+		int angle,
+		string outputPath,
+		double expectedDurationSeconds,
+		CancellationToken ct)
+	{
+		if (string.IsNullOrWhiteSpace(job.TrackDestinationRoot)
+			|| !rootLookup.TryGetValue(job.TrackDestinationRoot, out var outputRoot)
+			|| string.IsNullOrWhiteSpace(outputRoot))
+		{
+			return;
+		}
+
+		var relativePath = Path.GetRelativePath(outputRoot, outputPath).Replace('\\', '/');
+		if (Path.IsPathRooted(relativePath) || relativePath == ".." || relativePath.StartsWith("../", StringComparison.Ordinal))
+		{
+			return;
+		}
+
+		try
+		{
+			await _api.ReportOutputAsync(job.JobId, trackIndex, angle, relativePath, expectedDurationSeconds, ct);
+		}
+		catch (HttpRequestException ex)
+		{
+			_logger.LogWarning(ex, "Could not report {Output} of job {JobId} for verification; the file stays in the output root.", relativePath, job.JobId);
 		}
 	}
 

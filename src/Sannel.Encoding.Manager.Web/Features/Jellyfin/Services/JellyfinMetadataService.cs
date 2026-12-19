@@ -221,6 +221,91 @@ public sealed partial class JellyfinMetadataService : IJellyfinMetadataService
 		}, ct);
 
 	/// <inheritdoc />
+	public Task<JellyfinCollectionChangeResult> ChangeCollectionAsync(string server, string collectionId, IReadOnlyList<string> itemIds, bool add, JellyfinChangeAuthor author, CancellationToken ct = default) =>
+		this.CallAsync(server, async (client, resolved) =>
+		{
+			var ids = itemIds.Where(i => !string.IsNullOrWhiteSpace(i)).Select(i => i.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+			if (ids.Count == 0)
+			{
+				throw new JellyfinMetadataException("Give at least one item id.");
+			}
+
+			var collection = await GetItemOrThrowAsync(client, collectionId, ct);
+			if (!string.Equals(collection["Type"]?.GetValue<string>(), "BoxSet", StringComparison.OrdinalIgnoreCase))
+			{
+				throw new JellyfinMetadataException($"{collection["Name"]?.GetValue<string>() ?? collectionId} is not a collection (BoxSet).");
+			}
+
+			// Read every item first so a typo changes nothing.
+			var items = new List<KeyValuePair<string, string?>>();
+			foreach (var id in ids)
+			{
+				var item = await GetItemOrThrowAsync(client, id, ct);
+				items.Add(new(item["Id"]?.GetValue<string>() ?? id, item["Name"]?.GetValue<string>()));
+			}
+
+			// A collection's members are linked children: Jellyfin returns them only for a recursive query (a non-recursive one is empty).
+			var members = await client.GetItemsJsonAsync(new GetItemsRequest { ParentId = collection["Id"]?.GetValue<string>() ?? collectionId, Recursive = true, Fields = "Path" }, ct);
+			var memberIds = (members["Items"] as JsonArray ?? []).OfType<JsonObject>()
+				.Select(m => m["Id"]?.GetValue<string>())
+				.OfType<string>()
+				.ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+			var toChange = items.Where(i => memberIds.Contains(i.Key) != add).ToList();
+			var skipped = items.Where(i => memberIds.Contains(i.Key) == add).ToList();
+			var collectionKey = collection["Id"]?.GetValue<string>() ?? collectionId;
+			if (toChange.Count == 0)
+			{
+				return new JellyfinCollectionChangeResult(collectionKey, collection["Name"]?.GetValue<string>(), [], skipped, null);
+			}
+
+			if (add)
+			{
+				await client.AddToCollectionAsync(collectionKey, toChange.Select(i => i.Key), ct);
+			}
+			else
+			{
+				await client.RemoveFromCollectionAsync(collectionKey, toChange.Select(i => i.Key), ct);
+			}
+
+			var details = new JsonObject
+			{
+				["items"] = new JsonArray(toChange.Select(i => (JsonNode)new JsonObject { ["id"] = i.Key, ["name"] = i.Value }).ToArray()),
+			};
+			var logId = await this.LogAsync(resolved, collection, add ? "AddToCollection" : "RemoveFromCollection", details, author);
+			return new JellyfinCollectionChangeResult(collectionKey, collection["Name"]?.GetValue<string>(), toChange, skipped, logId);
+		}, ct);
+
+	/// <inheritdoc />
+	public Task<JellyfinCollectionCreateResult> CreateCollectionAsync(string server, string name, IReadOnlyList<string> itemIds, JellyfinChangeAuthor author, CancellationToken ct = default) =>
+		this.CallAsync(server, async (client, resolved) =>
+		{
+			var trimmed = name?.Trim() ?? string.Empty;
+			if (trimmed.Length == 0)
+			{
+				throw new JellyfinMetadataException("name is required.");
+			}
+
+			var existing = await client.GetItemsJsonAsync(new GetItemsRequest { Recursive = true, IncludeItemTypes = "BoxSet", Fields = "Path" }, ct);
+			var duplicate = (existing["Items"] as JsonArray ?? []).OfType<JsonObject>()
+				.FirstOrDefault(b => string.Equals(b["Name"]?.GetValue<string>(), trimmed, StringComparison.OrdinalIgnoreCase));
+			if (duplicate is not null)
+			{
+				throw new JellyfinMetadataException($"A collection named '{duplicate["Name"]}' already exists (id {duplicate["Id"]}); add items to it with add_to_jellyfin_collection.");
+			}
+
+			var items = await ReadItemsAsync(client, itemIds, ct);
+			var collectionId = await client.CreateCollectionAsync(trimmed, items.Select(i => i.Key), ct);
+			var collection = new JsonObject { ["Id"] = collectionId, ["Name"] = trimmed, ["Type"] = "BoxSet" };
+			var details = new JsonObject
+			{
+				["items"] = new JsonArray(items.Select(i => (JsonNode)new JsonObject { ["id"] = i.Key, ["name"] = i.Value }).ToArray()),
+			};
+			var logId = await this.LogAsync(resolved, collection, "CreateCollection", details, author);
+			return new JellyfinCollectionCreateResult(collectionId, trimmed, items, logId);
+		}, ct);
+
+	/// <inheritdoc />
 	public async Task<IReadOnlyList<JellyfinMetadataChange>> GetChangesAsync(Guid? serverId, string? itemId, int skip, int take, CancellationToken ct = default)
 	{
 		await using var ctx = await this._dbFactory.CreateDbContextAsync(ct);

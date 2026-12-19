@@ -9,6 +9,7 @@ using Sannel.Encoding.Manager.Web.Features.Queue.Entities;
 using Sannel.Encoding.Manager.Web.Features.Queue.Hubs;
 using Sannel.Encoding.Manager.Web.Features.Queue.Services;
 using Sannel.Encoding.Manager.Web.Features.Runner.Services;
+using Sannel.Encoding.Manager.Web.Features.Verification.Entities;
 using RunnerEntity = Sannel.Encoding.Manager.Web.Features.Runner.Entities.Runner;
 
 namespace Sannel.Encoding.Manager.Web.Tests.Features.Runner;
@@ -107,6 +108,44 @@ public sealed class RunnerJobServiceTests : IDisposable
 		Assert.Equal(RunnerJobService.MaxErrorLength, error!.Length);
 		Assert.EndsWith("…", error);
 		Assert.Null(RunnerJobService.TruncateError("  "));
+	}
+
+	[Fact]
+	public async Task FinishedWithReportedOutputsWaitsForVerification()
+	{
+		var withOutputs = NewItem("Encoding", sortOrder: 0, runner: "runner-1");
+		var without = NewItem("Encoding", sortOrder: 1, runner: "runner-2");
+		await this.SeedAsync(withOutputs, without);
+		await using (var ctx = await this._dbFactory.CreateDbContextAsync())
+		{
+			ctx.EncodeOutputFiles.Add(new EncodeOutputFile { QueueItemId = withOutputs.Id, RelativePath = "a.mkv" });
+			await ctx.SaveChangesAsync();
+		}
+
+		var service = this.CreateService();
+		await service.UpdateJobStatusAsync(withOutputs.Id, "Finished", 100, null, null);
+		await service.UpdateJobStatusAsync(without.Id, "Finished", 100, null, null);
+
+		await using var check = await this._dbFactory.CreateDbContextAsync();
+		var verifying = await check.EncodeQueueItems.SingleAsync(i => i.Id == withOutputs.Id);
+		Assert.Equal("Verifying", verifying.Status);
+		Assert.Null(verifying.CompletedAt);
+		Assert.Equal("Finished", (await check.EncodeQueueItems.SingleAsync(i => i.Id == without.Id)).Status);
+	}
+
+	[Fact]
+	public async Task ClaimCarriesTheTracksToEncodeAgain()
+	{
+		var retry = NewItem("Queued", sortOrder: 0);
+		retry.RetryTrackIndexesJson = "[1,3]";
+		await this.SeedAsync(retry);
+
+		var claimed = await this.CreateService().ClaimNextJobAsync("runner-1");
+
+		Assert.Equal([1, 3], claimed!.OnlyTrackIndexes!);
+		Assert.Null(RunnerJobService.ParseRetryTrackIndexes(null));
+		Assert.Null(RunnerJobService.ParseRetryTrackIndexes("[]"));
+		Assert.Null(RunnerJobService.ParseRetryTrackIndexes("not json"));
 	}
 
 	private RunnerJobService CreateService() => new(
