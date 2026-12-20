@@ -71,7 +71,7 @@ public class RunnerJobService : IRunnerJobService
 		var owner = await ctx.EncodeQueueItems
 			.AsNoTracking()
 			.Where(i => i.Id == jobId)
-			.Select(i => new { i.RunnerName })
+			.Select(i => new { i.RunnerName, i.Status })
 			.FirstOrDefaultAsync(ct)
 			.ConfigureAwait(false);
 
@@ -80,7 +80,10 @@ public class RunnerJobService : IRunnerJobService
 			return JobOwnership.NotFound;
 		}
 
+		// A queued job keeps the name of the runner that last encoded it (for display), but belongs to no runner
+		// until one claims it.
 		return string.Equals(owner.RunnerName, runnerName, StringComparison.Ordinal)
+				&& !string.Equals(owner.Status, "Queued", StringComparison.OrdinalIgnoreCase)
 			? JobOwnership.Owned
 			: JobOwnership.OtherRunner;
 	}

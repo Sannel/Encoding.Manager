@@ -346,7 +346,8 @@ public sealed class OutputVerificationServiceTests : IDisposable
 		Assert.Equal("Queued", requeued.Status);
 		Assert.Equal("[2]", requeued.RetryTrackIndexesJson);
 		Assert.Equal(1, requeued.VerifyAttempt);
-		Assert.Null(requeued.RunnerName);
+		Assert.Equal("runner-1", requeued.RunnerName); // still shows who encoded it until a runner claims it again
+		Assert.NotNull(requeued.CompletedAt);
 		Assert.Contains("bad.mkv: Wrong length", requeued.LastError);
 		Assert.True(File.Exists(this.InRoot("Q", "tracks/Show/bad.mkv"))); // a bad file never reaches the library
 		Assert.True(File.Exists(this.InRoot("G", "Shows/Show/good.mkv")));
@@ -588,6 +589,7 @@ public sealed class OutputVerificationServiceTests : IDisposable
 		Assert.Equal("Queued", reset.Status);
 		Assert.Null(reset.RetryTrackIndexesJson);
 		Assert.Equal(0, reset.VerifyAttempt);
+		Assert.Equal("runner-1", reset.RunnerName);
 		Assert.Empty(await service.GetFilesAsync(job.Id, Ct));
 	}
 

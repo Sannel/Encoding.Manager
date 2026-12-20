@@ -148,6 +148,30 @@ public sealed class RunnerJobServiceTests : IDisposable
 		Assert.Null(RunnerJobService.ParseRetryTrackIndexes("not json"));
 	}
 
+	[Fact]
+	public async Task AJobQueuedAgainKeepsItsLastRunnerButBelongsToNoneUntilClaimed()
+	{
+		var retry = NewItem("Queued", sortOrder: 0, runner: "runner-1");
+		retry.StartedAt = DateTimeOffset.UtcNow.AddHours(-2);
+		retry.CompletedAt = DateTimeOffset.UtcNow.AddHours(-1);
+		retry.RetryTrackIndexesJson = "[0]";
+		await this.SeedAsync(retry);
+		var service = this.CreateService();
+
+		// The runner that last encoded it cannot report on it while it waits in the queue.
+		Assert.Equal(JobOwnership.OtherRunner, await service.GetJobOwnershipAsync(retry.Id, "runner-1"));
+
+		await service.ClaimNextJobAsync("runner-2");
+
+		Assert.Equal(JobOwnership.Owned, await service.GetJobOwnershipAsync(retry.Id, "runner-2"));
+		Assert.Equal(JobOwnership.OtherRunner, await service.GetJobOwnershipAsync(retry.Id, "runner-1"));
+		await using var check = await this._dbFactory.CreateDbContextAsync();
+		var claimed = await check.EncodeQueueItems.SingleAsync(i => i.Id == retry.Id);
+		Assert.Equal("runner-2", claimed.RunnerName);
+		Assert.True(claimed.StartedAt > retry.StartedAt);
+		Assert.Null(claimed.CompletedAt);
+	}
+
 	private RunnerJobService CreateService() => new(
 		this._dbFactory,
 		NullLogger<RunnerJobService>.Instance,

@@ -778,15 +778,18 @@ public sealed class OutputVerificationService : IOutputVerificationService
 			$"{failed.Count} file(s) failed verification: "
 			+ string.Join("; ", failed.Select(f => $"{Path.GetFileName(f.RelativePath)}: {f.Error ?? f.Status}")))!;
 
-	/// <summary>Puts the job at the end of the queue to encode only the tracks of <paramref name="failed"/>.</summary>
+	/// <summary>
+	/// Puts the job at the end of the queue to encode only the tracks of <paramref name="failed"/>. The runner and
+	/// times of the encode that made the files are kept, so the job still shows who encoded it and when, until a
+	/// runner claims it again (claiming replaces them). The end time is set so that runner's later logs are not
+	/// tied to this job (<see cref="Logging.Services.LogEntryLinks"/> treats a job with no end as still running).
+	/// </summary>
 	private static async Task RequeueAsync(AppDbContext ctx, EncodeQueueItem job, IReadOnlyList<EncodeOutputFile> failed, CancellationToken ct)
 	{
 		job.RetryTrackIndexesJson = JsonSerializer.Serialize(failed.Select(f => f.TrackIndex).Distinct().Order().ToList());
 		job.Status = "Queued";
-		job.RunnerName = null;
+		job.CompletedAt ??= DateTimeOffset.UtcNow;
 		job.LastError = Summarize(failed);
-		job.StartedAt = null;
-		job.CompletedAt = null;
 		job.ProgressPercent = null;
 		job.CurrentTrackProgressPercent = null;
 		job.SortOrder = (await ctx.EncodeQueueItems.MaxAsync(i => (int?)i.SortOrder, ct).ConfigureAwait(false) ?? -1) + 1;

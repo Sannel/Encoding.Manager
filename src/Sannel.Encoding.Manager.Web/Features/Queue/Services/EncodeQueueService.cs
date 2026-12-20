@@ -138,11 +138,16 @@ public class EncodeQueueService : IEncodeQueueService
 		item.RetryTrackIndexesJson = null;
 		item.VerifyAttempt = 0;
 
+		// The runner and times of the last encode are kept so the job still shows who encoded it and when;
+		// claiming the job replaces them. A job with a start time needs an end time, or that runner's later logs
+		// are tied to it (LogEntryLinks treats a job with no end as still running).
 		item.Status = "Queued";
-		item.RunnerName = null;
+		if (item.StartedAt is not null)
+		{
+			item.CompletedAt ??= DateTimeOffset.UtcNow;
+		}
+
 		item.LastError = null;
-		item.StartedAt = null;
-		item.CompletedAt = null;
 		item.ProgressPercent = null;
 		item.CurrentTrackProgressPercent = null;
 		item.IsArchived = false;

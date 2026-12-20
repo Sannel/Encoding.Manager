@@ -32,6 +32,8 @@ public class LogToolsTests
 	[InlineData("Failed", "arcade-1", "Failed on arcade-1")]
 	[InlineData("Encoding", "arcade-1", "Encoding on arcade-1")]
 	[InlineData("Finished", "arcade-2", "Encoded by arcade-2")]
+	[InlineData("Queued", "arcade-2", "Last encoded by arcade-2")]
+	[InlineData("Queued", null, null)]
 	[InlineData("Failed", null, null)]
 	public void QueueShowsWhichRunnerRanTheJob(string status, string? runner, string? expected) =>
 		Assert.Equal(expected, QueuePage.RunnerLabel(new EncodeQueueItem { Status = status, RunnerName = runner }));

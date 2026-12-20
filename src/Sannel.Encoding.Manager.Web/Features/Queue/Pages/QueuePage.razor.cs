@@ -445,6 +445,7 @@ public partial class QueuePage : ComponentBase, IAsyncDisposable
 			"Canceled" => "Canceled on",
 			"Finished" => "Encoded by",
 			"Failed" => "Failed on",
+			"Queued" => "Last encoded by",
 			_ => "Runner:",
 		};
 		return $"{verb} {item.RunnerName}";
